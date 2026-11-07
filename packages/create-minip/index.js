@@ -82,6 +82,7 @@ async function configureProject(directory, template, packageManager) {
 
   await writeFile(path.join(directory, 'app.json'), `${JSON.stringify({
     appId: randomUUID(),
+    apiVersion: 2,
     name: project.name,
     homepage: 'index.html',
     version: '0.0.1',
@@ -99,7 +100,12 @@ This project uses [vite-plugin-minip](https://www.npmjs.com/package/vite-plugin-
 to build an installable Minip app. It was created from the official Vite
 \`${template}\` template; the framework's source and build commands are preserved.
 
-- \`${packageManager} run dev\`: scan the development QR code with Minip for native APIs and Vite hot updates.
+The generated \`app.json\` declares \`apiVersion: 2\`. Use an updated Minip app
+and SDK with API version support. Filesystem paths use \`/app\` for the read-only
+package, \`/data\` for durable data, and \`/tmp\` for session files. Relative
+filesystem paths resolve from \`/data\`.
+
+- \`${packageManager} run dev\`: scan the development QR code with Minip for native APIs and automatic package updates.
 - \`${packageManager} run build\`: build the frontend and create \`dist/${project.name}.zip\`.
 - \`${packageManager} run pack\`: build, start the preview server, and show an installation QR code.
 
@@ -108,7 +114,8 @@ a Minip app build that supports development sessions. Keep the development serve
 running while editing. Native storage and permissions use the stable \`appId\` in
 \`app.json\`; development and installed copies with that ID share native data.
 Rescan after changing native settings in \`app.json\`, such as tabs or navigation.
-Browser preview is also available, but native APIs run inside Minip.
+Minip runs pages from the synchronized package and reloads after a complete update.
+Browser previews use Vite HMR; native APIs run inside Minip.
 
 Use \`pack\` to test or distribute an installed app. Keep the preview server running
 until the download finishes. Rebuild and scan again to install an update.
@@ -236,7 +243,7 @@ Examples:
     ...(values['no-install'] ? [`${packageManager} install`] : []),
     `${packageManager} run dev`,
   ]
-  prompts.outro(`Ready!\n\n  ${instructions.join('\n  ')}\n\nScan the QR code with Minip on the same network for native APIs and hot updates.\nUse ${packageManager} run pack to build and install the app.`)
+  prompts.outro(`Ready!\n\n  ${instructions.join('\n  ')}\n\nScan the QR code with Minip on the same network for native APIs and automatic updates.\nUse ${packageManager} run pack to build and install the app.`)
 }
 
 try {

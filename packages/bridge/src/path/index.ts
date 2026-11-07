@@ -1,3 +1,5 @@
+import { pathAPIVersion } from "../bridge";
+
 export const sep = "/";
 
 export function join(...segments: string[]): string {
@@ -8,9 +10,11 @@ export function resolve(...segments: string[]): string {
   let resolved = "";
   for (let i = segments.length - 1; i >= 0; i--) {
     resolved = segments[i] + "/" + resolved;
-    if (segments[i].startsWith("/")) break;
+    if (segments[i].startsWith("/")) return normalize(resolved);
   }
-  return normalize("/" + resolved);
+  // LEGACY_FS_COMPAT: Version 1's working root is appdata itself.
+  const cwd = pathAPIVersion() === 1 ? "/" : "/data";
+  return normalize(cwd + "/" + resolved);
 }
 
 export function normalize(path: string): string {
@@ -66,8 +70,10 @@ export function isAbsolute(path: string): boolean {
 }
 
 export function relative(from: string, to: string): string {
-  const fromParts = normalize(from).split("/").filter((p) => p.length > 0);
-  const toParts = normalize(to).split("/").filter((p) => p.length > 0);
+  // LEGACY_FS_COMPAT: Preserve the old SDK's relative-path results for API 1.
+  const legacy = pathAPIVersion() === 1;
+  const fromParts = (legacy ? normalize(from) : resolve(from)).split("/").filter((p) => p.length > 0);
+  const toParts = (legacy ? normalize(to) : resolve(to)).split("/").filter((p) => p.length > 0);
 
   let common = 0;
   while (
@@ -83,5 +89,5 @@ export function relative(from: string, to: string): string {
     ...Array(ups).fill(".."),
     ...toParts.slice(common),
   ];
-  return result.join("/") || ".";
+  return result.join("/") || (legacy ? "." : "");
 }

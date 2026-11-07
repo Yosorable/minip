@@ -38,13 +38,6 @@ class MiniPageViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
-    private func localPageURL(for page: String, rootURL: URL) -> URL {
-        let relativePage = page.hasPrefix("/") ? String(page.dropFirst()) : page
-        let baseURL = URL(fileURLWithPath: rootURL.path, isDirectory: true)
-        return URL(string: relativePage, relativeTo: baseURL)?.absoluteURL
-            ?? baseURL.appendingPathComponent(relativePage)
-    }
-
     func redirectTo(page pg: String, title t: String? = nil) {
         page = pg
         if let t = t {
@@ -56,33 +49,21 @@ class MiniPageViewController: UIViewController {
     func loadPage() {
         developmentErrorView?.removeFromSuperview()
         developmentErrorView = nil
-        var url: URL
-        // TODO: Relative path like (based on previous page)
-        if project.developmentServerURL != nil {
-            guard let developmentURL = project.developmentURL(for: page) else {
-                showDevelopmentLoadError(ErrorMsg(errorDescription: String(localized: "Invalid development server address.")))
-                return
-            }
-            url = developmentURL
-            webview.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
-        } else if page.hasPrefix("http://") || page.hasPrefix("https://") {
-            url = URL(string: page)!
-            logger.info("[webview] load remote: \(url)")
-            let req = URLRequest(url: url)
-            webview.load(req)
-        } else if app.webServerEnabled == true, let addr = MiniAppManager.shared.serverAddress {
-            if !page.starts(with: "/") {
-                page = "/" + page
-            }
-            url = URL(string: addr + "\(page)")!
-            logger.info("[webview] load localhost: \(url)")
-            let req = URLRequest(url: url)
-            webview.load(req)
-        } else {
-            let rootURL = project.rootURL
-            url = localPageURL(for: page, rootURL: rootURL)
+        guard let url = project.pageURL(for: page, localServerAddress: MiniAppManager.shared.serverAddress) else {
+            showDevelopmentLoadError(ErrorMsg(errorDescription: String(localized: "Invalid URL")))
+            return
+        }
+        if url.isFileURL {
             logger.info("[webview] load file: \(url)")
-            webview.loadFileURL(url, allowingReadAccessTo: rootURL)
+            webview.loadFileURL(url, allowingReadAccessTo: project.rootURL)
+        } else {
+            logger.info("[webview] load URL: \(url)")
+            var request = URLRequest(url: url)
+            if project.developmentServerURL != nil {
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                request.timeoutInterval = 15
+            }
+            webview.load(request)
         }
         pageURL = url
     }

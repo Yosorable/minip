@@ -2,6 +2,7 @@
   "name": "minip-demo",
   "displayName": "Minip Api demo",
   "appId": "d538c758-0e9e-4d80-99c8-98dbcaffe25c",
+  "apiVersion": 2,
   "homepage": "index.html",
   "author": "Yosorable",
   "website": "https://github.com/Yosorable/minip-demo",

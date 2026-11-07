@@ -1,12 +1,13 @@
 # Migrating to Minip Bridge 2
 
 This SDK build requires an app that provides `window.__minipRuntime` with runtime
-contract version `1`. It reports `BRIDGE_UNAVAILABLE` when that runtime is missing
-or incompatible, including on earlier app builds that only provide the native
-MessagePack handler. Importing the SDK itself does not require the runtime; the
-check happens when a native API is called.
+contract version `1` and a read-only `apiVersion` property. It reports
+`BRIDGE_UNAVAILABLE` when that runtime or property is missing, including on
+earlier app builds with runtime version `1` that do not yet support API version
+selection. Update the Minip app when updating this SDK. Importing the SDK itself
+does not require the runtime; the check happens before a native API is called.
 
-The public SDK 2 APIs, result types, and error codes remain unchanged. Rebuild a
+The public SDK 2 function signatures, result types, and error codes remain unchanged. Rebuild a
 mini app to use the updated SDK. Previously published SDKs that bundle their own
 MessagePack codec still work in the updated app through the existing V2 handler
 and synchronous prompt transport. This migration does not replace those entry
@@ -30,6 +31,126 @@ the runtime before page scripts execute, including in child frames, without a
 network request. The SDK retains API wrappers, parameter handling, local error
 classes, and types.
 
+## app.json API versions and filesystem paths
+
+`app.json` selects the host API behavior for the whole mini app:
+
+```json
+{
+  "appId": "your-stable-app-id",
+  "name": "my-app",
+  "homepage": "index.html",
+  "apiVersion": 2
+}
+```
+
+The host currently supports API versions `1` and `2`. An omitted declaration
+(or `null`) selects version `1`; it never means the newest version. Unsupported
+versions are rejected during installation, development connection, and launch.
+Invalid nonpositive declarations are rejected too. New project templates use
+version `2`, while builds and updates preserve an existing project's declaration.
+
+This number is independent of the mini app's own `version`, the npm SDK version,
+the Minip app's release version, and the bridge calling/MessagePack versions.
+Only breaking API behavior changes require a new API level. An SDK update does
+not opt a project into new behavior; update the declaration after adapting its
+code and saved paths.
+
+The API level stays fixed for a running session. Close a running mini app before
+installing an update that changes its level; an in-app update attempting this
+fails with `INVALID_STATE` before replacing any package files. Updates that keep
+the same API level retain their existing behavior.
+
+For API version 2, paths belong to the current mini app's virtual filesystem:
+
+| Path | Contents and permissions |
+| --- | --- |
+| `/` | Read-only virtual root; `readdir("/")` returns `app`, `data`, and `tmp` |
+| `/app` | Read-only installed package, including `app.json` |
+| `/data` | Persistent files in the existing `appdata/<appId>` directory |
+| `/tmp` | Writable files belonging to the current running mini-app session |
+
+The root supports `access`, `stat`, `readdir`, and read-only directory
+descriptors. Mount points cannot be removed or renamed. Write operations on
+`/app`, including write-capable `open` flags, descriptor writes, renames, and
+SQLite opens, fail with `PERMISSION_DENIED`. Package files can be copied into a
+writable mount before editing them. Symlinks cannot grant access outside their
+mounted directory.
+
+Relative paths use `/data` as the fixed working directory. For example,
+`settings.json` and `/data/settings.json` identify the same file. Paths use POSIX
+separators and ordinary `.`/`..` normalization. They are filesystem paths, not
+URLs: percent sequences, `#`, and `?` in a filename are literal characters.
+The virtual filesystem does not add URL routes to `fetch` or HTML elements.
+
+```ts
+import * as fs from "minip-bridge/fs";
+import * as path from "minip-bridge/path";
+
+const manifest = JSON.parse(await fs.readFile("/app/app.json", "utf-8"));
+await fs.writeFile("settings.json", JSON.stringify({ theme: "dark" }));
+await fs.writeFile("/tmp/export.csv", "name,value\nexample,1\n");
+await fs.copyFile("/app/seed.db", "/data/main.db");
+console.log(path.resolve("main.db")); // /data/main.db
+```
+
+SQLite opens databases for writing; copy a packaged seed database to `/data`
+or `/tmp` before opening it. File descriptors belong to the running mini app and
+are closed when that session closes.
+
+Temporary files survive page navigation, page reloads, and development package
+refreshes. Closing the mini app removes its temporary directory; abandoned
+filesystem sessions are cleaned up when Minip next starts. Temporary files are
+not shared with another running session or a later launch. Persistent files
+remain where they are, including when an author changes `apiVersion`. Installed
+and development projects with the same `appId` still share persistent data.
+
+API version 1 keeps the previous path rules. Every path, including a leading
+slash, refers to the app's data directory. This is also true for previously
+published SDKs and direct native calls running in a version 1 project.
+
+| API version 1 path | API version 2 path for the same existing file |
+| --- | --- |
+| `notes/a.txt` | `notes/a.txt` or `/data/notes/a.txt` |
+| `/notes/a.txt` | `/data/notes/a.txt` |
+| `/app/a.txt` | `/data/app/a.txt` |
+| `/data/a.txt` | `/data/data/a.txt` |
+
+Before opting an existing project into version 2, update both code and paths
+stored in its databases or configuration. There is no filename-based guessing
+or automatic data migration. Relative data paths generally need no changes.
+`path.resolve()` uses `/` in version 1 and `/data` in version 2. Version 2's
+`path.relative()` resolves relative inputs from `/data` and returns `""` for
+identical paths; version 1 retains the old results. Without a native runtime,
+path utilities default to version 2, while filesystem calls still require Minip.
+
+### Development package files
+
+For version 2 projects, `vite-plugin-minip` prepares a complete build in a
+private temporary output directory. Minip downloads and verifies that package
+before loading the first page, then mounts its files at `/app` and runs its pages
+from the same local package. This supports
+the same synchronous operations and file descriptors as an installed package.
+The source tree and `node_modules` are not mounted. For example,
+`public/seed.db` becomes `/app/seed.db`; transformed assets use their built names.
+
+While a phone is connected, changes trigger package rebuilds when Minip checks
+for updates. A complete new package replaces `/app` before the pages reload.
+Persistent and temporary data keep their session. A failed build or download
+leaves the last complete package available and is retried; details appear in
+the Vite terminal or Minip development logs. Snapshot builds use the current
+Vite mode and configured plugins, use relative asset URLs for local loading, and
+relocate all Rollup outputs under the temporary package root. Outputs outside
+the configured `build.outDir` are rejected before writing. The first connection
+and updates include build and transfer time. Browser previews retain Vite HMR;
+native API 2 pages only reload after their complete package is available, including
+when live sources change again during a build or download.
+
+Rescan after changing native app settings. Changing `appId` or `apiVersion`
+requires a new development session; once detected, further native calls fail
+with `INVALID_STATE` until reconnecting. Version 1 development sessions keep
+the original metadata-only behavior.
+
 ## Built-in runtime and direct calls
 
 The page-visible runtime has this contract:
@@ -42,6 +163,7 @@ interface BridgeRequest {
 
 interface MinipRuntime {
   readonly version: number; // Currently 1; independent of SDK and wire versions.
+  readonly apiVersion: number; // Effective app.json API level for this document.
   invoke<T = void>(request: BridgeRequest): Promise<T>;
   invokeSync<T = void>(request: BridgeRequest): T;
 }
@@ -51,7 +173,13 @@ Both types are exported by `minip-bridge`. Runtime version `1` describes the
 JavaScript calling contract; native packets continue to use the existing
 MessagePack V2 protocol. The runtime is available as `window.__minipRuntime` in
 the page's JavaScript world. Its methods and version are read-only. Each document
-has its own instance, with no mini-app state shared through the runtime.
+has its own instance. The `apiVersion` getter reads the selected version lazily
+and caches it for that document, so preloaded WebViews do not access an app early.
+Native callers can also use the synchronous `getAPIVersion` API.
+
+When using raw calls without this SDK, check `runtime.apiVersion` before relying
+on version 2 paths. Older Minip builds do not understand the new manifest field;
+this SDK's runtime check prevents them from interpreting new paths as old ones.
 
 No SDK import, module loader, or build tool is needed for a direct call:
 

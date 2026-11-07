@@ -135,6 +135,7 @@ extension MiniAppManager {
             name: name,
             displayName: displayName == "" ? nil : displayName,
             appId: UUID().uuidString.lowercased(),
+            apiVersion: MinipAPIVersion.current,
             homepage: "index.html",
             navigationBarStatus: "display",
             files: [AppInfo.File(name: "index.html", path: "index.html")]

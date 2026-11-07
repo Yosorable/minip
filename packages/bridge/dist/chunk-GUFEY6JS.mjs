@@ -1,6 +1,6 @@
 import {
   bridge_default
-} from "./chunk-TZQ7ME6J.mjs";
+} from "./chunk-PQJE6ZD2.mjs";
 
 // src/api/sqlite.ts
 async function sqliteOpenDB(path) {
@@ -42,4 +42,4 @@ export {
   sqliteIteratorNext,
   sqliteIteratorRelease
 };
-//# sourceMappingURL=chunk-NHXKN5R3.mjs.map
+//# sourceMappingURL=chunk-GUFEY6JS.mjs.map

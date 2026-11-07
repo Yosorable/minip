@@ -1,6 +1,8 @@
 export interface AppInfo {
   name: string;
   appId: string;
+  /** Host API behavior. Omitted declarations retain version 1; new projects use 2. */
+  apiVersion?: number;
   author?: string;
   website?: string;
   icon?: string;

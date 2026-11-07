@@ -1,3 +1,7 @@
+import {
+  pathAPIVersion
+} from "../chunk-PQJE6ZD2.mjs";
+
 // src/path/index.ts
 var sep = "/";
 function join(...segments) {
@@ -7,9 +11,10 @@ function resolve(...segments) {
   let resolved = "";
   for (let i = segments.length - 1; i >= 0; i--) {
     resolved = segments[i] + "/" + resolved;
-    if (segments[i].startsWith("/")) break;
+    if (segments[i].startsWith("/")) return normalize(resolved);
   }
-  return normalize("/" + resolved);
+  const cwd = pathAPIVersion() === 1 ? "/" : "/data";
+  return normalize(cwd + "/" + resolved);
 }
 function normalize(path) {
   const isAbsolute2 = path.startsWith("/");
@@ -57,8 +62,9 @@ function isAbsolute(path) {
   return path.startsWith("/");
 }
 function relative(from, to) {
-  const fromParts = normalize(from).split("/").filter((p) => p.length > 0);
-  const toParts = normalize(to).split("/").filter((p) => p.length > 0);
+  const legacy = pathAPIVersion() === 1;
+  const fromParts = (legacy ? normalize(from) : resolve(from)).split("/").filter((p) => p.length > 0);
+  const toParts = (legacy ? normalize(to) : resolve(to)).split("/").filter((p) => p.length > 0);
   let common = 0;
   while (common < fromParts.length && common < toParts.length && fromParts[common] === toParts[common]) {
     common++;
@@ -68,7 +74,7 @@ function relative(from, to) {
     ...Array(ups).fill(".."),
     ...toParts.slice(common)
   ];
-  return result.join("/") || ".";
+  return result.join("/") || (legacy ? "." : "");
 }
 export {
   basename,

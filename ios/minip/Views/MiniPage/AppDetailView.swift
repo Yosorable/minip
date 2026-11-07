@@ -24,7 +24,7 @@ struct AppDetailView: View {
         if let icon = project.appInfo.icon {
             if icon.starts(with: "http://") || icon.starts(with: "https://") {
                 self.iconURL = URL(string: icon)
-            } else if project.developmentServerURL != nil {
+            } else if project.loadsPagesFromDevelopmentServer {
                 self.iconURL = project.developmentURL(for: icon)
             } else {
                 self.iconURL = project.rootURL.appending(path: icon)

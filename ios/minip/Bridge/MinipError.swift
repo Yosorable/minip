@@ -46,7 +46,7 @@ struct MinipError: Error, Codable, LocalizedError {
             switch Int32(native.code) {
             case ENOENT: code = .notFound
             case EEXIST: code = .alreadyExists
-            case EACCES, EPERM: code = .permissionDenied
+            case EACCES, EPERM, EROFS: code = .permissionDenied
             case EINVAL, ENOTDIR, EISDIR: code = .invalidArgument
             case EBADF: code = .invalidState
             default: code = .ioError

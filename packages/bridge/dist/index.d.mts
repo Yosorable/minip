@@ -61,6 +61,8 @@ interface ShowAlertData {
 interface AppInfo {
     name: string;
     appId: string;
+    /** Host API behavior. Omitted declarations retain version 1; new projects use 2. */
+    apiVersion?: number;
     author?: string;
     website?: string;
     icon?: string;
@@ -226,6 +228,8 @@ interface BridgeRequest {
 /** Provided by the Minip app before page scripts run. */
 interface MinipRuntime {
     readonly version: number;
+    /** API behavior selected by the current project's app.json, not the SDK version. */
+    readonly apiVersion: number;
     invoke<T = void>(request: BridgeRequest): Promise<T>;
     invokeSync<T = void>(request: BridgeRequest): T;
 }

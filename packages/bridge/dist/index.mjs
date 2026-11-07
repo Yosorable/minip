@@ -8,12 +8,12 @@ import {
   sqlitePrepare,
   sqliteStatementAll,
   sqliteStatementRun
-} from "./chunk-NHXKN5R3.mjs";
+} from "./chunk-GUFEY6JS.mjs";
 import {
   MinipError,
   MinipErrorCode,
   bridge_default
-} from "./chunk-TZQ7ME6J.mjs";
+} from "./chunk-PQJE6ZD2.mjs";
 
 // src/api/route.ts
 async function navigateTo(data) {

@@ -19,7 +19,7 @@ extension MinipApi {
 
         var fileSystem: FileSystemManager {
             get throws {
-                guard let fileSystem = MiniAppManager.shared.getFSManager() else {
+                guard let fileSystem = try MiniAppManager.shared.getFSManager() else {
                     throw MinipError(.invalidState, "The application's file system is unavailable")
                 }
                 return fileSystem

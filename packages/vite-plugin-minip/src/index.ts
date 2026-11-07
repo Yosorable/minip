@@ -6,6 +6,7 @@ import { finished, pipeline } from "node:stream/promises";
 import { renderUnicodeCompact } from "uqr";
 import type { Plugin, ResolvedConfig, UserConfig } from "vite";
 import { ZipFile } from "yazl";
+import { DEVELOPMENT_BUILD_PLUGIN, DevelopmentFiles } from "./development-files";
 
 export interface MinipPluginOptions {
   /** Manifest path relative to the Vite project root. Defaults to app.json. */
@@ -14,8 +15,9 @@ export interface MinipPluginOptions {
   qrCode?: boolean;
 }
 
-interface Manifest extends Record<string, unknown> {
+export interface Manifest extends Record<string, unknown> {
   appId: string;
+  apiVersion?: number;
   name: string;
   homepage: string;
   icon?: string;
@@ -53,6 +55,7 @@ async function readManifest(root: string, filename: string, create: boolean): Pr
   if (create && !(await exists(filename))) {
     const manifest = {
       appId: randomUUID(),
+      apiVersion: 2,
       name: path.basename(root),
       homepage: "index.html",
       version: "0.0.1",
@@ -70,6 +73,10 @@ async function readManifest(root: string, filename: string, create: boolean): Pr
     throw new Error(`[minip] ${filename} must contain a JSON object.`);
   }
   const manifest = value as Manifest;
+  const apiVersion = manifest.apiVersion ?? 1;
+  if (!Number.isSafeInteger(apiVersion) || apiVersion < 1) {
+    throw new Error(`[minip] apiVersion must be a positive integer in ${filename}.`);
+  }
   for (const field of ["appId", "name", "homepage"] as const) {
     if (typeof manifest[field] !== "string" || !manifest[field].trim()) {
       throw new Error(`[minip] ${field} must be a non-empty string in ${filename}.`);
@@ -117,7 +124,7 @@ async function collectFiles(directory: string, archivePath: string): Promise<Pac
   return files;
 }
 
-async function packageApp(config: ResolvedConfig, manifestPath: string): Promise<void> {
+async function packageApp(config: ResolvedConfig, manifestPath: string): Promise<{ archivePath: string; app: Manifest }> {
   const manifest = await readManifest(config.root, manifestPath, true);
   const outDir = path.resolve(config.root, config.build.outDir);
   const archivePath = path.join(outDir, `${manifest.name}.zip`);
@@ -186,6 +193,7 @@ async function packageApp(config: ResolvedConfig, manifestPath: string): Promise
     }));
   }
   config.logger.info(`[minip] Packaged ${path.relative(config.root, archivePath)} (${(output.bytesWritten / 1024).toFixed(2)} KiB)`);
+  return { archivePath, app: packedManifest };
 }
 
 export default function minip(options: MinipPluginOptions = {}): Plugin[] {
@@ -196,6 +204,7 @@ export default function minip(options: MinipPluginOptions = {}): Plugin[] {
   let buildFailed = false;
   let closing: Promise<void> | undefined;
   let finishClosing: (() => void) | undefined;
+  let developmentFiles: DevelopmentFiles | undefined;
 
   const integration: Plugin = {
     name: "vite-plugin-minip",
@@ -231,7 +240,11 @@ export default function minip(options: MinipPluginOptions = {}): Plugin[] {
     },
     closeBundle: {
       order: "pre",
-      handler() {
+      async handler() {
+        if (config.command === "serve") {
+          await developmentFiles?.close();
+          return;
+        }
         if (config.command !== "build" || writtenCount === 0) return;
         // Vite's watcher does not await bundle.close(). Keep the next build
         // from clearing the output while other close hooks and packaging run.
@@ -246,7 +259,16 @@ export default function minip(options: MinipPluginOptions = {}): Plugin[] {
     },
     async configureServer(server) {
       await readManifest(config.root, manifestPath, true);
+      const files = new DevelopmentFiles(
+        config,
+        server,
+        () => readManifest(config.root, manifestPath, false),
+        (buildConfig) => packageApp(buildConfig, manifestPath),
+      );
+      developmentFiles = files;
+      server.watcher.add(manifestPath);
       const manifestURL = new URL("__minip__/app.json", new URL(config.base, "http://minip.local/"));
+      const snapshotsURL = new URL("__minip__/snapshots/", new URL(config.base, "http://minip.local/"));
       server.middlewares.use((request, response, next) => {
         let pathname: string;
         try {
@@ -254,16 +276,36 @@ export default function minip(options: MinipPluginOptions = {}): Plugin[] {
         } catch {
           return next();
         }
-        if (pathname !== manifestURL.pathname) return next();
-        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        const isManifest = pathname === manifestURL.pathname;
+        if (!isManifest && !pathname.startsWith(snapshotsURL.pathname)) return next();
         response.setHeader("Cache-Control", "no-store");
         if (request.method !== "GET" && request.method !== "HEAD") {
           response.statusCode = 405;
           response.setHeader("Allow", "GET, HEAD");
           return response.end();
         }
-        void readManifest(config.root, manifestPath, false).then(
-          (app) => response.end(request.method === "HEAD" ? undefined : JSON.stringify({ version: 1, app })),
+        if (!isManifest) {
+          const filename = pathname.slice(snapshotsURL.pathname.length);
+          const archive = filename.endsWith(".zip") ? files.archive(filename.slice(0, -4)) : undefined;
+          if (!archive) {
+            response.statusCode = 404;
+            return response.end();
+          }
+          response.setHeader("Content-Type", "application/zip");
+          response.setHeader("Content-Length", archive.size);
+          if (request.method === "HEAD") return response.end();
+          const stream = createReadStream(archive.path);
+          stream.on("error", (error) => {
+            if (response.headersSent) response.destroy(error);
+            else { response.statusCode = 500; response.end(); }
+          });
+          response.on("close", () => stream.destroy());
+          stream.pipe(response);
+          return;
+        }
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        void files.manifest().then(
+          (manifest) => response.end(request.method === "HEAD" ? undefined : JSON.stringify(manifest)),
           (error: unknown) => {
             response.statusCode = 500;
             response.end(JSON.stringify({ error: String(error) }));
@@ -345,6 +387,7 @@ export default function minip(options: MinipPluginOptions = {}): Plugin[] {
       async handler(error) {
         try {
           if (error || buildFailed || writtenCount === 0 || writtenCount !== outputCount) return;
+          if (config.plugins.some((plugin) => plugin.name === DEVELOPMENT_BUILD_PLUGIN)) return;
           await packageApp(config, manifestPath);
         } catch (error) {
           if (!this.meta.watchMode) throw error;

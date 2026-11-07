@@ -45,7 +45,11 @@ extension MiniPageViewController: WKNavigationDelegate {
         background.backgroundColor = .systemBackground
         background.translatesAutoresizingMaskIntoConstraints = false
         let message = UILabel()
-        message.text = String(localized: "Could not connect to the development server") + "\n\n" + String(localized: "Keep the server running, connect your phone and computer to the same network, and allow Minip to access the local network in Settings.") + "\n\n" + error.localizedDescription
+        if project.loadsPagesFromDevelopmentServer {
+            message.text = String(localized: "Could not connect to the development server") + "\n\n" + String(localized: "Keep the server running, connect your phone and computer to the same network, and allow Minip to access the local network in Settings.") + "\n\n" + error.localizedDescription
+        } else {
+            message.text = String(localized: "Error") + "\n\n" + error.localizedDescription
+        }
         message.font = .systemFont(ofSize: 15)
         message.textColor = .secondaryLabel
         message.textAlignment = .center

@@ -41,10 +41,24 @@ are installed automatically; pass `--no-install` to install them yourself.
 
 Connect your phone and computer to the same network, then scan the terminal's
 QR code with a Minip app build that supports development sessions. Pages run
-inside Minip with native APIs and Vite hot updates. Keep the development server
+inside Minip with native APIs and automatic package updates. Keep the development server
 running while editing. Rescan after changing native settings in `app.json`.
 Development and installed apps with the same `appId` share native storage and
 permissions. Browser preview also works; native APIs require the Minip app.
+
+New projects declare `"apiVersion": 2` in `app.json`. This selects host API
+behavior independently of the SDK package version. Existing projects without
+the field keep API version 1; the tools do not upgrade them automatically.
+Use a Minip build and SDK that support this declaration.
+
+API version 2 provides a virtual filesystem: `/app` contains the read-only
+package, `/data` contains persistent app data, and `/tmp` contains session files.
+Relative filesystem paths resolve from `/data`. During Vite development, the
+plugin builds a package in a private temporary directory and synchronizes `/app`
+to the phone before launch and after changes. Pages run from that same package
+and reload after a complete update; `/data` and `/tmp` remain available. Browser
+previews continue to use Vite HMR. The first connection can take
+longer while the package builds. See the [filesystem migration guide](packages/bridge/MIGRATION.md#appjson-api-versions-and-filesystem-paths).
 
 Use `npm run pack` to build an installation ZIP and serve it with an installation
 QR code. Keep the preview server running until the download finishes. To install
@@ -72,7 +86,9 @@ import { navigateTo } from "minip-bridge";
 navigateTo({ page: "index.html", title: "title" });
 ```
 
-This SDK build requires the app's built-in bridge runtime (contract version 1).
+This SDK build requires the app's built-in bridge runtime (contract version 1)
+with the read-only `apiVersion` property. Older runtimes are rejected before a
+native operation is sent; update the Minip app when updating this SDK.
 The runtime handles MessagePack encoding and native transport; the SDK provides
 the public APIs, parameter handling, and TypeScript types. APIs return values
 directly and throw `MinipError` for failures. Previously published SDKs with their
@@ -113,6 +129,22 @@ pnpm tooling:build
 pnpm bridge:build
 pnpm demo:build
 ```
+
+Run the SDK/runtime and Vite integration tests with `pnpm test:bridge` and
+`pnpm test:tooling`. On macOS, `pnpm test:native` compiles and runs native
+filesystem, SQLite, and development-package regression tests using Swift.
+
+With a full Xcode installation, the manual host integration helper creates an
+isolated simulator and checks the actual WebView bridge, package refresh, and
+legacy paths. Build the SDK, tooling, and simulator app first, then run:
+
+```sh
+node tests/integration/host.mjs --app /path/to/Debug-iphonesimulator/minip.app
+```
+
+Accept iOS's "Open in Minip" dialogs in the Simulator window when prompted.
+The helper removes its test device afterward. A headless installation without
+the Simulator graphical application can run the other regression suites.
 
 Run the creator from source with
 `node packages/create-minip/index.js /path/to/my-app --template vanilla-ts --no-install`.

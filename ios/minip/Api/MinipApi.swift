@@ -8,6 +8,7 @@ final class MinipApi {
     enum APIName: String {
         case ping
         case getDeviceInfo
+        case getAPIVersion
         case getKVStorage
         case setKVStorage
         case deleteKVStorage
@@ -76,6 +77,7 @@ final class MinipApi {
 
         var supportsSync: Bool {
             switch self {
+            case .getAPIVersion: return true
             case .ping, .getDeviceInfo, .getKVStorage, .setKVStorage, .deleteKVStorage, .clearKVStorage, .getMemoryStorage, .setMemoryStorage, .setMemoryStorageIfNotExist, .removeMemoryStorage, .clearMemoryStorage, .fsAccess, .fsMkdir, .fsReaddir, .fsRmdir, .fsReadFile, .fsWriteFile, .fsAppendFile, .fsCopyFile, .fsUnlink, .fsRename, .fsStat, .fsTruncate, .fsRm, .fsCp, .fsOpen, .fsClose, .fsFstat, .fsFtruncate, .fsRead, .fsWrite:
                 return true
             default: return false
@@ -98,6 +100,10 @@ final class MinipApi {
         guard MiniAppManager.shared.openedApp?.appId == appID else {
             throw MinipError(.invalidState, "The calling application is no longer active")
         }
+        guard !MiniAppManager.shared.developmentRequiresReconnect else {
+            throw MinipError(.invalidState, "The development app ID or API version changed. Close the session and scan its QR code again.")
+        }
+        try param.viewController.app.validateRuntimeRequirements()
     }
 
     func callSync(apiName: APIName, param: Parameter) throws -> BridgePayload? {
@@ -108,6 +114,7 @@ final class MinipApi {
         switch apiName {
         case .ping: return BridgePayload(BridgeValue.object(param.data))
         case .getDeviceInfo: return BridgePayload(try getDeviceInfo(param: param))
+        case .getAPIVersion: return BridgePayload(try param.viewController.app.effectiveAPIVersion)
         case .getKVStorage: return BridgePayload(try getKVStorage(param: param))
         case .setKVStorage: try setKVStorage(param: param)
         case .deleteKVStorage: try deleteKVStorage(param: param)

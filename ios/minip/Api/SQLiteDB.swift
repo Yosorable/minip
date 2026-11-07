@@ -2,7 +2,7 @@ import Foundation
 
 extension MinipApi {
     func sqliteOpenDB(param: Parameter) throws -> Int {
-        let url = try param.fileSystem.resolvedURL(for: param.string("path"))
+        let url = try param.fileSystem.resolvedURL(for: param.string("path"), writing: true)
         return try SQLiteDBManager.shared.openDB(path: url.path).dbKey
     }
 

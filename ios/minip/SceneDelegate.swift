@@ -101,8 +101,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             logger.debug("[enter foreground] not create server")
             return
         }
-        guard MiniAppManager.shared.openedApp?.webServerEnabled == true,
-              MiniAppManager.shared.openedProject?.developmentServerURL == nil else {
+        guard MiniAppManager.shared.openedProject?.usesLocalWebServer == true else {
             logger.debug("[enter foreground] no local server required")
             return
         }

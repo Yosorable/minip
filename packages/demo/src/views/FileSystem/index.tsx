@@ -31,9 +31,34 @@ import { createSignal } from "solid-js";
 
 export default function FileSystem() {
   const [msg, setMsg] = createSignal("");
-  const filename = "test.txt";
-  const dirname = "tmp";
+  const filename = "/data/test.txt";
+  const dirname = "/tmp/example";
   const handlers: Record<string, (isAsync: boolean) => void> = {
+    "read app.json": async (isAsync) => {
+      try {
+        const text = isAsync
+          ? await fs.readFile("/app/app.json", "utf-8")
+          : fs.readFileSync("/app/app.json", "utf-8");
+        setMsg(text);
+      } catch (error) {
+        setMsg(error instanceof Error ? error.message : String(error));
+      }
+    },
+    "temporary file": async (isAsync) => {
+      try {
+        const path = "/tmp/demo.txt";
+        const text = "This file lasts until the mini-app session closes.";
+        if (isAsync) {
+          await fs.writeFile(path, text);
+          setMsg(await fs.readFile(path, "utf-8"));
+        } else {
+          fs.writeFileSync(path, text);
+          setMsg(fs.readFileSync(path, "utf-8"));
+        }
+      } catch (error) {
+        setMsg(error instanceof Error ? error.message : String(error));
+      }
+    },
     access: (isAsync) => {
       const start = Date.now();
 
@@ -187,7 +212,7 @@ export default function FileSystem() {
           setMsg((curr) => `cost: ${Date.now() - start}ms\n` + curr);
         });
     },
-    "read dir": (isAsync) => {
+    "read virtual root": (isAsync) => {
       const start = Date.now();
 
       let func = readdir;

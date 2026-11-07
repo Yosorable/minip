@@ -5,12 +5,14 @@
 //  Created by LZY on 2025/2/1.
 //
 
-import UIKit
+import Foundation
 
 struct AppInfo: Hashable, Codable {
     var name: String // manifest/package name; only suggests the initial directory name
     var displayName: String? // optional user-facing project name
     var appId: String
+    /// Host API behavior. Missing declarations retain version 1 semantics.
+    var apiVersion: Int?
     var author: String?
     var website: String?
     var icon: String?
@@ -34,6 +36,18 @@ struct AppInfo: Hashable, Codable {
     var iOS_disableSwipeBackGesture: Bool?
     var iOS_disableTextInteraction: Bool?
     var iOS_scrollbar: ScrollbarConfig?
+
+    var effectiveAPIVersion: Int { apiVersion ?? MinipAPIVersion.undeclared }
+
+    func validateRuntimeRequirements() throws {
+        _ = try MinipAPIVersion.validate(apiVersion)
+        guard !appId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              appId != ".", appId != "..",
+              appId.rangeOfCharacter(from: .controlCharacters) == nil,
+              !appId.contains("/"), !appId.contains("\\") else {
+            throw MinipError.invalidArgument("appId")
+        }
+    }
 }
 
 /// Runtime representation of an installed project or a development session.
@@ -41,17 +55,19 @@ struct AppInfo: Hashable, Codable {
 /// `AppInfo.name` belongs to the project manifest and must not be used to
 /// locate the project after installation. `rootURL` is discovered while
 /// scanning Documents and remains fixed for the lifetime of a running
-/// project session. Development sessions use a temporary root and load
-/// their pages from `developmentServerURL` instead.
+/// project session. API 2 development sessions run their synchronized package;
+/// legacy sessions load pages directly from `developmentServerURL`.
 struct InstalledProject: Hashable {
     let appInfo: AppInfo
     let rootURL: URL
     let developmentServerURL: URL?
+    let developmentSnapshotSHA256: String?
 
-    init(appInfo: AppInfo, rootURL: URL, developmentServerURL: URL? = nil) {
+    init(appInfo: AppInfo, rootURL: URL, developmentServerURL: URL? = nil, developmentSnapshotSHA256: String? = nil) {
         self.appInfo = appInfo
         self.rootURL = rootURL.standardizedFileURL
         self.developmentServerURL = developmentServerURL
+        self.developmentSnapshotSHA256 = developmentSnapshotSHA256
     }
 
     var appId: String {
@@ -63,6 +79,31 @@ struct InstalledProject: Hashable {
             return displayName
         }
         return developmentServerURL == nil ? rootURL.lastPathComponent : appInfo.name
+    }
+
+    var loadsPagesFromDevelopmentServer: Bool {
+        // LEGACY_API_V1_COMPAT: Only metadata-only sessions run Vite's live pages.
+        developmentServerURL != nil && appInfo.effectiveAPIVersion == 1
+    }
+
+    var usesLocalWebServer: Bool {
+        !loadsPagesFromDevelopmentServer && appInfo.webServerEnabled == true
+    }
+
+    /// Page code and /app use the same published package throughout API 2 development.
+    func pageURL(for path: String, localServerAddress: String? = nil) -> URL? {
+        if loadsPagesFromDevelopmentServer { return developmentURL(for: path) }
+        if let url = URL(string: path), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            return url
+        }
+        let relativePath = String(path.drop(while: { $0 == "/" }))
+        if usesLocalWebServer, let localServerAddress {
+            guard let baseURL = URL(string: localServerAddress + "/") else { return nil }
+            return URL(string: relativePath, relativeTo: baseURL)?.absoluteURL
+        }
+        let baseURL = URL(fileURLWithPath: rootURL.path, isDirectory: true)
+        return URL(string: relativePath, relativeTo: baseURL)?.absoluteURL
+            ?? baseURL.appendingPathComponent(relativePath)
     }
 
     /// Native routes are relative to the project root, including routes starting with `/`.
@@ -112,9 +153,5 @@ extension AppInfo {
         var left: CGFloat?
         var bottom: CGFloat?
         var right: CGFloat?
-
-        func toUIEdgeInsets() -> UIEdgeInsets {
-            UIEdgeInsets(top: top ?? .zero, left: left ?? .zero, bottom: bottom ?? .zero, right: right ?? .zero)
-        }
     }
 }

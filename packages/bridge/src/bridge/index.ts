@@ -1,5 +1,5 @@
 import { MinipError, MinipErrorCode } from "./error";
-import { MINIP_RUNTIME_VERSION } from "./runtime";
+import { CURRENT_API_VERSION, MINIMUM_API_VERSION, MINIP_RUNTIME_VERSION } from "./runtime";
 import type { BridgeRequest, MinipRuntime } from "./runtime";
 
 export { MinipError, MinipErrorCode } from "./error";
@@ -17,7 +17,28 @@ function runtime(api: string): MinipRuntime {
       { api },
     );
   }
+  if (!("apiVersion" in bridge)) {
+    throw new MinipError(
+      MinipErrorCode.BRIDGE_UNAVAILABLE,
+      "This SDK requires a Minip runtime that supports app.json apiVersion. Update the Minip app.",
+      { api },
+    );
+  }
+  const apiVersion = bridge.apiVersion;
+  if (!Number.isSafeInteger(apiVersion) || apiVersion < MINIMUM_API_VERSION || apiVersion > CURRENT_API_VERSION) {
+    throw new MinipError(MinipErrorCode.NOT_SUPPORTED, "This SDK does not support the project's API version", { api });
+  }
   return bridge;
+}
+
+/** Path utilities also work without a host; browser-only use defaults to API 2. */
+export function pathAPIVersion(): number {
+  if (typeof window === "undefined" || !window.__minipRuntime) return CURRENT_API_VERSION;
+  try {
+    return runtime("path.resolve").apiVersion;
+  } catch (cause) {
+    throw transportError(cause, "path.resolve");
+  }
 }
 
 function transportError(cause: unknown, api: string): MinipError {

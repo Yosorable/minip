@@ -26,6 +26,12 @@ class MiniAppManager {
 
     private let fsLock = NSLock()
     private var fileSystemManager: FileSystemManager?
+    private var developmentSyncTask: Task<Void, Never>?
+    private(set) var developmentRequiresReconnect = false
+
+    private init() {
+        FileSystemManager.removeAbandonedSessions()
+    }
 
     func appendWebViewLog(_ msg: String) {
         while self.webViewLogs.count >= 500 {
@@ -98,22 +104,26 @@ class MiniAppManager {
         getInstalledProjects().map(\.appInfo)
     }
 
-    func getFSManager() -> FileSystemManager? {
-        if self.fileSystemManager != nil {
-            return self.fileSystemManager
-        }
-
+    func getFSManager() throws -> FileSystemManager? {
         self.fsLock.lock()
         defer { self.fsLock.unlock() }
 
-        if self.fileSystemManager == nil, let appInfo = openedProject?.appInfo {
-            self.fileSystemManager = FileSystemManager(appInfo: appInfo)
+        if self.fileSystemManager == nil, let project = openedProject {
+            try project.appInfo.validateRuntimeRequirements()
+            self.fileSystemManager = try FileSystemManager(
+                apiVersion: project.appInfo.effectiveAPIVersion,
+                appDirectory: project.rootURL,
+                dataDirectory: Global.shared.projectDataFolderURL.appendingPathComponent(project.appId, isDirectory: true)
+            )
         }
 
         return self.fileSystemManager
     }
 
     func clearOpenedApp() {
+        developmentSyncTask?.cancel()
+        developmentSyncTask = nil
+        developmentRequiresReconnect = false
         let developmentRootURL = openedProject?.developmentServerURL == nil ? nil : openedProject?.rootURL
         let appId = self.openedProject?.appId
         self.openedProject = nil
@@ -190,8 +200,18 @@ extension MiniAppManager {
         let app = project.appInfo
 
         Task {
+            do {
+                try app.validateRuntimeRequirements()
+            } catch {
+                await MainActor.run {
+                    let alert = UIAlertController(title: String(localized: "Error"), message: error.localizedDescription, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+                    parent.present(alert, animated: true)
+                }
+                return
+            }
             var addr = ""
-            if project.developmentServerURL == nil && app.webServerEnabled == true {
+            if project.usesLocalWebServer {
                 var server: HTTPServer
                 if self.httpServer == nil {
                     server = HTTPServer(address: try! .inet(ip4: "127.0.0.1", port: 60008), logger: LoggerForFlyingFox())
@@ -253,6 +273,7 @@ extension MiniAppManager {
             await MainActor.run {
                 vc.modalPresentationStyle = .fullScreen
                 MiniAppManager.shared.openedProject = project
+                self.developmentRequiresReconnect = false
             }
 
             if app.orientation == "landscape" {
@@ -267,6 +288,54 @@ extension MiniAppManager {
             await parent.present(vc, animated: animated, completion: {
                 completion?()
             })
+            await self.startDevelopmentSync(for: project)
+        }
+    }
+
+    @MainActor
+    private func startDevelopmentSync(for project: InstalledProject) {
+        developmentSyncTask?.cancel()
+        guard project.developmentServerURL != nil else { return }
+        developmentSyncTask = Task { @MainActor [weak self] in
+            var previousSHA256 = project.developmentSnapshotSHA256
+            var previousError: String?
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
+                    guard let self, self.openedProject?.rootURL == project.rootURL else { return }
+                    guard let package = try await DevelopmentProject.prepareUpdate(for: project, previousSHA256: previousSHA256) else {
+                        previousError = nil
+                        continue
+                    }
+                    defer { package.discard() }
+                    try Task.checkCancellation()
+                    guard self.openedProject?.rootURL == project.rootURL else { return }
+                    try package.install(at: project.rootURL)
+                    previousSHA256 = package.sha256
+                    previousError = nil
+                    // Native /data, /tmp and open descriptors retain their session.
+                    // A page only restarts after the complete /app tree is available.
+                    for webView in MWebViewPool.shared.visibleWebViewSet {
+                        if let page = webView.holderObject as? MiniPageViewController, page.project.rootURL == project.rootURL {
+                            page.loadPage()
+                        }
+                    }
+                } catch {
+                    guard !Task.isCancelled, let self, self.openedProject?.rootURL == project.rootURL else { return }
+                    let message = error.localizedDescription
+                    if previousError != message {
+                        logger.error("[Development] Package sync failed: \(message)")
+                        self.appendWebViewLog("[Development] \(message)")
+                        NotificationCenter.default.post(name: .logAppended, object: nil, userInfo: ["message": message])
+                        previousError = message
+                    }
+                    if error is DevelopmentProject.ConfigurationChanged {
+                        self.developmentRequiresReconnect = true
+                        showSimpleError(err: error)
+                        return
+                    }
+                }
+            }
         }
     }
 }

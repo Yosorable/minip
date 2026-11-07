@@ -17,7 +17,8 @@ Choose a framework and JavaScript or TypeScript. The tool creates the project,
 adds the Minip SDK and Vite plugin, generates `app.json`, and installs dependencies.
 Then `dev` starts Vite and prints a development QR code. Scan it with Minip on
 the same network to use native APIs while Vite updates the app as you edit.
-Use a Minip app build that supports development sessions.
+New projects declare `apiVersion: 2`. Use a Minip app build and SDK that support
+API version selection and development package synchronization.
 
 You can also select a template without prompts:
 
@@ -45,12 +46,17 @@ The resulting project keeps the upstream framework source and build command.
 Minip adds its plugin to the Vite configuration and a `pack` script. Use `dev`
 for development inside Minip, `build` for the installation archive, and `pack`
 for building and serving that archive. Browser preview remains available; native
-APIs require Minip with bridge runtime version 1.
+APIs require Minip with bridge runtime version 1 and its `apiVersion` property.
+The manifest's API version is independent of the SDK package version.
 
 Development sessions do not install a project. Native storage and permissions
 use `appId`, so development and installed copies with the same ID share native
 data. Rescan after changing native settings in `app.json`, such as tabs or
-navigation. Installing a built update still requires rebuilding and scanning.
+navigation. Changing `appId` or `apiVersion` requires a new session. Version 2's
+`/app` files are built and synchronized to the phone before launch and after
+changes. Pages execute from that same package and reload after a complete update,
+while `/data` and `/tmp` retain their session. Browser previews use Vite HMR.
+Installing a built update still requires rebuilding and scanning.
 
 Existing Vite projects can install
 [`vite-plugin-minip`](https://www.npmjs.com/package/vite-plugin-minip) directly.

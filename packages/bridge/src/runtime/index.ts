@@ -1,5 +1,5 @@
 import { MinipError, MinipErrorCode } from "../bridge/error";
-import { MINIP_RUNTIME_VERSION } from "../bridge/runtime";
+import { CURRENT_API_VERSION, MINIMUM_API_VERSION, MINIP_RUNTIME_VERSION } from "../bridge/runtime";
 import type { BridgeRequest, MinipRuntime } from "../bridge/runtime";
 import { decodeReply, encodeRequest } from "./protocol";
 
@@ -26,8 +26,22 @@ function transportError(cause: unknown, api: string): MinipError {
   );
 }
 
+let selectedAPIVersion: number | undefined;
+
 const runtime: MinipRuntime = {
   version: MINIP_RUNTIME_VERSION,
+
+  get apiVersion(): number {
+    // Resolve lazily: pooled WebViews do not have a project at injection time.
+    if (selectedAPIVersion === undefined) {
+      const value = runtime.invokeSync<number>({ api: "getAPIVersion" });
+      if (!Number.isSafeInteger(value) || value < MINIMUM_API_VERSION || value > CURRENT_API_VERSION) {
+        throw new MinipError(MinipErrorCode.NOT_SUPPORTED, "The project's API version is not supported by this runtime", { api: "getAPIVersion" });
+      }
+      selectedAPIVersion = value;
+    }
+    return selectedAPIVersion;
+  },
 
   async invoke<T = void>(request: BridgeRequest): Promise<T> {
     const message = encodeRequest(request);

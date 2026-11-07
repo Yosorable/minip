@@ -137,6 +137,12 @@ private func installByAppJSON(in appJSONURL: URL, validateAppInfoFunc: ((AppInfo
             logger.error("[installByAppJSON] invalid app.json")
             throw ErrorMsg(errorDescription: String(localized: "Invalid app.json"))
         }
+        try newAppInfo.validateRuntimeRequirements()
+        if let running = MiniAppManager.shared.openedProject,
+           running.appId == newAppInfo.appId,
+           running.appInfo.effectiveAPIVersion != newAppInfo.effectiveAPIVersion {
+            throw MinipError(.invalidState, "Close the running mini app before installing an update that changes its API version.")
+        }
 
         if let validateAppInfoFunc = validateAppInfoFunc {
             if !validateAppInfoFunc(newAppInfo) {

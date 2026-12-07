@@ -125,13 +125,9 @@ class MiniAppManager {
         developmentSyncTask = nil
         developmentRequiresReconnect = false
         let developmentRootURL = openedProject?.developmentServerURL == nil ? nil : openedProject?.rootURL
-        let appId = self.openedProject?.appId
         self.openedProject = nil
         self.isClosingApp = false
         self.webViewLogs.removeAll()
-        if let appId = appId {
-            KVStorageManager.shared.removeDB(dbName: appId)
-        }
         SQLiteDBManager.shared.clear()
         self.appMemoryStorage.removeAll()
 

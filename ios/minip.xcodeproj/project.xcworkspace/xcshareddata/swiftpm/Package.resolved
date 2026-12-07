@@ -1,5 +1,5 @@
 {
-  "originHash" : "f9587c035e14dfe548478be7b31d2af3f7d2991047ce8404d5b63203600a254b",
+  "originHash" : "89569e82bcfd37f66c4716241b24f37e1dfa63db45fc894109377584080deda7",
   "pins" : [
     {
       "identity" : "bluruikit",
@@ -8,15 +8,6 @@
       "state" : {
         "revision" : "7808a740b1424e4a105c6c9df0aff2f3de7ac7a4",
         "version" : "1.2.0"
-      }
-    },
-    {
-      "identity" : "clmdb",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/agisboye/CLMDB.git",
-      "state" : {
-        "revision" : "3b32b6473848c139b506cc39793798a832cfb688",
-        "version" : "0.9.30"
       }
     },
     {
@@ -79,15 +70,6 @@
       "location" : "https://github.com/SeedxOS/SwiftArchive.git",
       "state" : {
         "revision" : "d701f5855a4facd382da7d5e901329fd559573a1"
-      }
-    },
-    {
-      "identity" : "swiftlmdb",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/agisboye/SwiftLMDB",
-      "state" : {
-        "revision" : "66b35898247b88f7079d2e0b0db0b2f84a76c796",
-        "version" : "2.1.5"
       }
     },
     {

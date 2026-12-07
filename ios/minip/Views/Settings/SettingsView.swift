@@ -25,7 +25,6 @@ private struct SafariView: UIViewControllerRepresentable {
 private struct LicensesView: View {
     private static let libraries: [(String, String)] = [
         ("BlurUIKit", "https://github.com/TimOliver/BlurUIKit/blob/main/LICENSE"),
-        ("CLMDB", "https://github.com/agisboye/CLMDB"),
         ("FlyingFox", "https://github.com/swhitty/FlyingFox/blob/main/LICENSE"),
         ("JetBrains Mono", "https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt"),
         ("KeyboardToolbar", "https://github.com/simonbs/KeyboardToolbar/blob/main/LICENSE"),
@@ -33,7 +32,6 @@ private struct LicensesView: View {
         ("ProgressHUD", "https://github.com/Yosorable/ProgressHUD/blob/master/LICENSE"),
         ("Runestone", "https://github.com/simonbs/Runestone/blob/main/LICENSE"),
         ("SwiftArchive", "https://github.com/SeedxOS/SwiftArchive/blob/main/LICENSE"),
-        ("SwiftLMDB", "https://github.com/agisboye/SwiftLMDB/blob/master/LICENSE"),
         ("tree-sitter", "https://github.com/tree-sitter/tree-sitter/blob/master/LICENSE"),
         ("TreeSitterLanguages", "https://github.com/simonbs/TreeSitterLanguages/blob/main/LICENSE"),
     ]

@@ -344,7 +344,6 @@ From the repository root:
 pnpm install
 pnpm bridge:build
 pnpm demo:build
-pnpm lsp:build
 ```
 
 `pnpm bridge:build` builds both the npm SDK and the self-contained injected script

@@ -8,7 +8,6 @@
     "demo:dev": "pnpm --filter vite-plugin-minip build && pnpm --filter minip-demo dev",
     "demo:build": "pnpm --filter vite-plugin-minip build && pnpm --filter minip-demo build",
     "demo:bundle": "pnpm --filter vite-plugin-minip build && pnpm --filter minip-demo bundle",
-    "lsp:build": "pnpm --filter language-service-bundler build",
     "test:bridge": "pnpm bridge:build && node --test tests/bridge/*.test.mjs",
     "test:tooling": "pnpm tooling:build && node --test tests/tooling/*.test.mjs",
     "test:native": "bash tests/run-native-tests.sh",

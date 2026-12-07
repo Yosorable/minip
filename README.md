@@ -11,7 +11,6 @@ Minip is an app that allows you to run frontend applications on your phone, givi
 - `packages/create-minip/` — Project creator using official Vite frontend templates
 - `packages/vite-plugin-minip/` — Vite plugin for native app development, installation ZIPs, and QR codes
 - `packages/demo/` — Demo mini app
-- `packages/language-service-bundler/` — Language service for code editor
 
 ## Demo
 

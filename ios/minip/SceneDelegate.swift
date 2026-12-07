@@ -70,8 +70,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }(),
         ]
 
-        mainVC.selectedIndex = Preferences.lastTabIndex
-
         window?.rootViewController = mainVC
         window?.makeKeyAndVisible()
 
@@ -124,9 +122,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         guard let rootVC = window?.rootViewController as? UITabBarController, let fileBrowserNavigationVC = rootVC.viewControllers?[1] as? UINavigationController else { return }
-
-        // tab index
-        Preferences.lastTabIndex = rootVC.selectedIndex
 
         // file browser path
         if let currentPath = (fileBrowserNavigationVC.viewControllers.last as? FileBrowserViewController)?.folderURL.path(percentEncoded: false) {

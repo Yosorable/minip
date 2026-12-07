@@ -21,7 +21,6 @@ enum Preferences {
         static let colorScheme = "colorScheme"
         static let useSandboxRoot = "useSandboxRoot"
         static let enableWebView120FPS = "enableWebView120FPS"
-        static let lastTabIndex = "lastTabIndex"
         static let filebrowserLastFolder = "filebrowserLastFolder"
     }
 
@@ -65,11 +64,6 @@ enum Preferences {
     static var enableWebView120FPS: Bool {
         get { store.object(forKey: Key.enableWebView120FPS) as? Bool ?? true }
         set { store.set(newValue, forKey: Key.enableWebView120FPS) }
-    }
-
-    static var lastTabIndex: Int {
-        get { store.integer(forKey: Key.lastTabIndex) }
-        set { store.set(newValue, forKey: Key.lastTabIndex) }
     }
 
     static var filebrowserLastFolder: String {

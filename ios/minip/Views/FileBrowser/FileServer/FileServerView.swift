@@ -11,13 +11,30 @@ import SwiftUI
 struct FileServerView: View {
     @Environment(\.dismiss) var dismiss
     @State private var serverTask: Task<Void, Never>?
-    @State private var ipAddress = ""
+    @State private var serverAddress: String?
 
     var body: some View {
         NavigationView {
             List {
                 Section {
-                    Text(serverTask != nil ? ipAddress : String(localized: "File server is not running"))
+                    if let serverAddress {
+                        Button {
+                            UIPasteboard.general.string = serverAddress
+                            showSimpleSuccess(msg: String(localized: "Copied"))
+                        } label: {
+                            HStack {
+                                Text(verbatim: serverAddress)
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .foregroundStyle(Color(uiColor: .label))
+                                Spacer()
+                                Image(systemName: "doc.on.doc")
+                                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                    } else {
+                        Text(serverTask?.isCancelled == false ? "Unknown" : String(localized: "File server is not running"))
+                    }
                 } header: {
                     Text("Network")
                 } footer: {
@@ -30,8 +47,8 @@ struct FileServerView: View {
                     }
                 }
                 Button {
-                    if let serverTask {
-                        serverTask.cancel()
+                    if serverTask != nil {
+                        stopFileServer()
                     } else {
                         startFileServer()
                     }
@@ -54,23 +71,38 @@ struct FileServerView: View {
                 }
             }
         }
-        .onDisappear { serverTask?.cancel() }
+        .onDisappear { stopFileServer() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            serverTask?.cancel()
+            stopFileServer()
         }
     }
 
+    private func stopFileServer() {
+        serverTask?.cancel()
+        serverAddress = nil
+    }
+
     private func startFileServer() {
-        ipAddress = getIPAddresses().ipv4.map { "http://\($0):8080" } ?? "Unknown"
         serverTask = Task {
-            defer { serverTask = nil }
+            defer {
+                serverAddress = nil
+                serverTask = nil
+            }
             do {
                 let server = try await makeFileServer()
                 try Task.checkCancellation()
                 let previousIdleTimer = UIApplication.shared.isIdleTimerDisabled
                 UIApplication.shared.isIdleTimerDisabled = true
                 defer { UIApplication.shared.isIdleTimerDisabled = previousIdleTimer }
-                try await server.run()
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    group.addTask { try await server.run() }
+                    group.addTask { @MainActor in
+                        try await server.waitUntilListening()
+                        try Task.checkCancellation()
+                        serverAddress = getIPAddresses().ipv4.map { "http://\($0):8080" }
+                    }
+                    while try await group.next() != nil {}
+                }
             } catch {
                 if !Task.isCancelled {
                     logger.error("[file-server] error: \(error.localizedDescription)")

@@ -10,15 +10,14 @@ import SwiftUI
 
 struct FileServerView: View {
     @Environment(\.dismiss) var dismiss
-    @State var serverRunning = false
-    @State var fileServer: HTTPServer? = nil
-    @State var ipAddress = ""
+    @State private var serverTask: Task<Void, Never>?
+    @State private var ipAddress = ""
 
     var body: some View {
         NavigationView {
             List {
                 Section {
-                    Text(serverRunning ? ipAddress : String(localized: "File server is not running"))
+                    Text(serverTask != nil ? ipAddress : String(localized: "File server is not running"))
                 } header: {
                     Text("Network")
                 } footer: {
@@ -31,37 +30,15 @@ struct FileServerView: View {
                     }
                 }
                 Button {
-                    let ipList = getIPAddresses()
-                    if let ipv4 = ipList.ipv4 {
-                        ipAddress = "http://\(ipv4):8080"
-                    }
-                    if ipAddress.isEmpty {
-                        ipAddress = "Unknown"
-                    }
-                    
-                    if serverRunning {
-                        Task {
-                            await fileServer?.stop()
-                            serverRunning = false
-                        }
+                    if let serverTask {
+                        serverTask.cancel()
                     } else {
-                        Task {
-                            await initFileServer()
-                            do {
-                                serverRunning = true
-                                try await fileServer?.run()
-                            } catch {
-                                serverRunning = false
-                                logger.error(
-                                    "[file-server] error: \(error.localizedDescription)"
-                                )
-                            }
-                        }
+                        startFileServer()
                     }
                 } label: {
                     HStack {
                         Spacer()
-                        Text(serverRunning ? String(localized: "Stop") : String(localized: "Start"))
+                        Text(serverTask != nil ? String(localized: "Stop") : String(localized: "Start"))
                         Spacer()
                     }
                 }
@@ -77,36 +54,50 @@ struct FileServerView: View {
                 }
             }
         }
-        .onDisappear {
-            guard let serv = fileServer else { return }
-            Task {
-                if await serv.isListening {
-                    await serv.stop()
+        .onDisappear { serverTask?.cancel() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            serverTask?.cancel()
+        }
+    }
+
+    private func startFileServer() {
+        ipAddress = getIPAddresses().ipv4.map { "http://\($0):8080" } ?? "Unknown"
+        serverTask = Task {
+            defer { serverTask = nil }
+            do {
+                let server = try await makeFileServer()
+                try Task.checkCancellation()
+                let previousIdleTimer = UIApplication.shared.isIdleTimerDisabled
+                UIApplication.shared.isIdleTimerDisabled = true
+                defer { UIApplication.shared.isIdleTimerDisabled = previousIdleTimer }
+                try await server.run()
+            } catch {
+                if !Task.isCancelled {
+                    logger.error("[file-server] error: \(error.localizedDescription)")
                 }
             }
         }
     }
 
-    func initFileServer() async {
-        guard fileServer == nil else { return }
-        let serv = HTTPServer(
-            address: try! .inet(ip4: "0.0.0.0", port: 8080),
+    private func makeFileServer() async throws -> HTTPServer {
+        let serv = HTTPServer(config: .init(
+            address: try .inet(ip4: "0.0.0.0", port: 8080),
+            timeout: 60 * 60,
+            sharedRequestBufferSize: 64 * 1024,
             logger: LoggerForFlyingFox(prefix: "file-server")
-        )
-        fileServer = serv
+        ))
+        let documentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
         // frontend
         await serv.appendRoute("GET /", to: .file(named: "web/index.html"))
         await serv.appendRoute("GET /index.css", to: .file(named: "web/index.css"))
         await serv.appendRoute("GET /index.js", to: .file(named: "web/index.js"))
+        for name in ["minip.png", "folder.png", "file.png"] {
+            await serv.appendRoute(HTTPRoute("GET /assets/\(name)"), to: .file(named: "web/assets/\(name)"))
+        }
 
         // download file
-        let dirHandler = DirectoryHTTPHandler(
-            root: FileManager.default.urls(
-                for: .documentDirectory,
-                in: .userDomainMask
-            )[0]
-        )
+        let dirHandler = DirectoryHTTPHandler(root: documentURL)
         await serv.appendRoute("GET /file/*") { req in
             var _req: HTTPRequest = req
             _req.path = String(_req.path.dropFirst(5))
@@ -125,8 +116,6 @@ struct FileServerView: View {
                 as? [String: String],
                let path = jsonObj["path"]
             {
-                let documentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                
                 do {
                     let files = try listFilesAndFolders(in: documentURL.appending(path: path))
                     var res = [[String:Any]]()
@@ -155,8 +144,6 @@ struct FileServerView: View {
                let jsonObj = try? JSONSerialization.jsonObject(with: data)
                 as? [String: String],
                let path = jsonObj["path"], let file = jsonObj["file"] {
-                let documentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-
                 do {
                     let toDel = documentURL.appending(path: path).appending(component: file)
                     try FileManager.default.removeItem(at: toDel)
@@ -177,7 +164,6 @@ struct FileServerView: View {
                let path = jsonObj["path"],
                let file = jsonObj["file"],
                let tp = jsonObj["type"] {
-                let documentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 let isFolder = tp == "folder"
                 let url = documentURL.appending(path: path).appending(component: file)
 
@@ -208,7 +194,6 @@ struct FileServerView: View {
                let path = jsonObj["path"],
                let file = jsonObj["file"],
                let rename = jsonObj["rename"] {
-                let documentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 do {
                     let folder = documentURL.appending(path: path)
                     let ori = folder.appending(path: file)
@@ -222,30 +207,7 @@ struct FileServerView: View {
             return HTTPResponse(statusCode: .badRequest)
         }
 
-        // upload file
-        // /upload?dir=/.tmp&filename=demo.txt
-        // application/octet-stream
-        await serv.appendRoute("POST /upload") { req in
-            guard let targetDir = req.query["dir"]?.removingPercentEncoding,
-                  let filename = req.query["filename"]?.removingPercentEncoding else {
-                return HTTPResponse(statusCode: .badRequest)
-            }
-            
-            let documentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let fileURL = documentURL.appending(path: targetDir).appending(component: filename)
-            if !FileManager.default.createFile(atPath: fileURL.path, contents: nil) {
-                return HTTPResponse(statusCode: .internalServerError)
-            }
-            
-            do {
-                let handle = try FileHandle(forWritingTo: fileURL)
-                for try await chunk in req.bodySequence {
-                    try handle.write(contentsOf: chunk)
-                }
-                return HTTPResponse(statusCode: .ok)
-            } catch {
-                return HTTPResponse(statusCode: .internalServerError)
-            }
-        }
+        await serv.appendRoute("POST /upload", to: FileUploadHandler(root: documentURL))
+        return serv
     }
 }

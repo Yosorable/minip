@@ -1,128 +1,175 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Minip · File transfer</title>
+    <link rel="icon" href="/assets/minip.png" />
+    <link rel="stylesheet" href="/index.css" />
+    <script src="/index.js" defer></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-upload" viewBox="0 0 24 24">
+        <path d="M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 3v13m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+      </symbol>
+      <symbol id="i-device" viewBox="0 0 24 24">
+        <rect x="6" y="2.5" width="12" height="19" rx="3" />
+        <path d="M10 18h4" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 5v5h-5M4 19v-5h5M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24">
+        <circle cx="5" cy="12" r="1" />
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="19" cy="12" r="1" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M13 3H5v18h14V9Zm0 0v6h6M8 13h8M8 17h5" />
+      </symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24">
+        <path d="m16 3 5 5-12 12-6 1 1-6Zm-3 3 5 5" />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5m0-9v.1" />
+      </symbol>
+    </svg>
 
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Minip File Server</title>
-  <link rel="stylesheet" href="index.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-</head>
-
-<body>
-  <div class="container">
-    <header>
-      <div class="header-title">Minip File Server</div>
+    <header class="topbar">
+      <div class="frame topbar-inner">
+        <a class="brand" href="#"
+          ><img src="/assets/minip.png" width="36" height="36" alt="" /><strong>Minip</strong
+          ><span class="product-name">File transfer</span></a
+        >
+        <span id="connection" class="connection"
+          ><i></i><span id="connection-label">Connecting</span></span
+        >
+      </div>
     </header>
 
-    <div class="breadcrumb" id="breadcrumb">
-      <span class="breadcrumb-item active" data-path="">Root Directory</span>
-    </div>
-
-    <div class="file-list">
-      <div class="file-list-header">
-        <span>Name</span>
-        <span>Size</span>
-        <span>Modified Time</span>
-        <span>Operations</span>
+    <main class="frame">
+      <nav id="breadcrumbs" class="breadcrumbs"></nav>
+      <div class="page-heading">
+        <h1 id="folder-title">Documents</h1>
+        <p id="folder-summary">Loading folder…</p>
       </div>
 
-      <div id="file-list-content">
-        <div class="loading">
-          <div class="loading-spinner"></div>
-          <span>Loading...</span>
+      <div class="workspace">
+        <section class="library card">
+          <div class="list-tools">
+            <label class="filter"
+              ><svg class="icon"><use href="#i-search" /></svg
+              ><input id="filter" type="search" placeholder="Filter this folder" autocomplete="off"
+            /></label>
+            <button id="refresh" class="icon-button" title="Refresh folder">
+              <svg class="icon"><use href="#i-refresh" /></svg>
+            </button>
+            <button id="new-item" class="button" disabled>
+              <svg class="icon"><use href="#i-plus" /></svg>New<svg class="icon chevron">
+                <use href="#i-down" />
+              </svg>
+            </button>
+          </div>
+          <table>
+            <colgroup>
+              <col />
+              <col class="date-col" />
+              <col class="size-col" />
+              <col class="action-col" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>
+                  <button data-sort="name">Name <span></span></button>
+                </th>
+                <th class="date-col">
+                  <button data-sort="modified">Modified <span></span></button>
+                </th>
+                <th class="size-col">
+                  <button data-sort="size">Size <span></span></button>
+                </th>
+                <th class="action-col"></th>
+              </tr>
+            </thead>
+            <tbody id="file-list"></tbody>
+          </table>
+          <div id="list-state" class="list-state">
+            <img src="/assets/folder.png" width="56" height="56" alt="" />
+            <strong id="state-title">Loading folder…</strong>
+            <p id="state-detail" hidden></p>
+            <button id="state-action" class="button" hidden></button>
+          </div>
+        </section>
+
+        <aside class="transfer-column">
+          <section class="upload-card card">
+            <h2>Upload files</h2>
+            <button id="choose-files" class="drop-zone" disabled>
+              <span class="upload-symbol"
+                ><svg class="icon"><use href="#i-upload" /></svg
+              ></span>
+              <strong class="drop-title"
+                ><span class="drop-prompt">Drop files here</span
+                ><span class="touch-prompt">Upload files</span></strong
+              >
+              <span class="choose-label">Choose files</span>
+            </button>
+            <input id="file-input" type="file" multiple hidden />
+            <div class="destination">
+              <svg class="icon"><use href="#i-folder" /></svg
+              ><span>To <b id="destination">Documents</b></span>
+            </div>
+          </section>
+          <section id="transfers" class="transfers card" hidden>
+            <div class="section-heading">
+              <h2>Transfers</h2>
+              <button id="clear-transfers" class="text-button" hidden>Clear finished</button>
+            </div>
+            <p id="queue-summary" class="queue-summary" hidden></p>
+            <ul id="jobs"></ul>
+          </section>
+          <p class="device-note">
+            <svg class="icon"><use href="#i-info" /></svg
+            ><span>Keep the File Server screen open in Minip during transfers.</span>
+          </p>
+        </aside>
+      </div>
+    </main>
+
+    <div id="menu" class="menu" hidden></div>
+    <dialog id="item-dialog">
+      <form id="item-form">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-message" hidden></p>
+        <label id="name-field"
+          >Name<input id="item-name" type="text" autocomplete="off" spellcheck="false"
+        /></label>
+        <p id="dialog-error" class="error-text" hidden></p>
+        <div class="dialog-actions">
+          <button id="dialog-cancel" type="button" class="button">Cancel</button
+          ><button id="dialog-confirm" type="submit" class="button primary"></button>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal" id="uploadModal">
-    <div class="modal-content">
-      <div class="modal-header">Upload Files</div>
-      <div class="modal-body">
-        <input type="file" id="fileInput" multiple style="display: none;">
-
-        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-          <button class="btn btn-primary" id="selectFileBtn">
-            <i class="fas fa-file-upload"></i> Select File
-          </button>
-        </div>
-
-        <div class="upload-file-list" id="uploadFileList"></div>
-
-        <div class="progress-container">
-          <div class="progress-bar" id="progressBar">0%</div>
-        </div>
-        <div class="upload-status" id="uploadStatus">Ready to upload...</div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="uploadModalCancel">Cancel</button>
-        <button class="btn btn-primary" id="uploadModalConfirm">Start</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Confirm -->
-  <div class="modal" id="confirmModal">
-    <div class="modal-content">
-      <div class="modal-header" id="confirmModalTitle">Confirm</div>
-      <div class="modal-body" id="confirmModalMessage">Are you sure you want to delete this ${fileType ===
-        "folder" ? "folder" : "file"} "${fileName}"? This operation cannot be undone.</div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="confirmModalCancel">Cancel</button>
-        <button class="btn btn-danger" id="confirmModalConfirm">Confirm</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Rename -->
-  <div class="modal" id="renameModal">
-    <div class="modal-content">
-      <div class="modal-header">Rename</div>
-      <div class="modal-body">
-        <input type="text" class="input-field" id="renameInput" placeholder="Enter new name">
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="renameModalCancel">Cancel</button>
-        <button class="btn btn-primary" id="renameModalConfirm">Rename</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Create file -->
-  <div class="modal" id="createFileModal">
-    <div class="modal-content">
-      <div class="modal-header">Create file</div>
-      <div class="modal-body">
-        <input type="text" class="input-field" id="createFileInput" placeholder="Enter file name (including extension)">
-        <div class="error-message" id="createFileError"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="createFileModalCancel">Cancel</button>
-        <button class="btn btn-success" id="createFileModalConfirm">Create</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Create folder -->
-  <div class="modal" id="createFolderModal">
-    <div class="modal-content">
-      <div class="modal-header">Create folder</div>
-      <div class="modal-body">
-        <input type="text" class="input-field" id="createFolderInput" placeholder="Enter folder name">
-        <div class="error-message" id="createFolderError"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" id="createFolderModalCancel">Cancel</button>
-        <button class="btn btn-success" id="createFolderModalConfirm">Create</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast message -->
-  <div class="toast" id="toast"></div>
-
-  <script src="index.js"></script>
-</body>
-
+      </form>
+    </dialog>
+    <div id="toast" class="toast" hidden></div>
+  </body>
 </html>

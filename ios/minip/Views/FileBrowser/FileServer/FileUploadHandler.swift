@@ -28,7 +28,7 @@ struct FileUploadHandler: HTTPHandler {
     }
 
     private func save(_ request: HTTPRequest, body: inout HTTPBodySequence.Iterator) async throws -> HTTPStatusCode {
-        // FlyingFox exposes a zero-length body when Content-Length is absent, even for chunked uploads.
+        // Require a known byte count so incomplete uploads cannot replace an existing file.
         guard request.headers[.transferEncoding] == nil,
               let length = request.headers[.contentLength] else { return .lengthRequired }
         guard let directory = request.query["dir"], !directory.utf8.contains(0),

@@ -6,6 +6,7 @@
 //
 
 import FlyingFox
+import FlyingSocks
 import Foundation
 import Kingfisher
 import UIKit
@@ -20,8 +21,9 @@ class MiniAppManager {
     var isClosingApp = false
     var webViewLogs = [String]()
 
-    var httpServer: HTTPServer?
-    var serverAddress: String?
+    @MainActor private var httpServer: HTTPServer?
+    @MainActor private var retryOnDisconnect = false
+    @MainActor private(set) var serverAddress: String?
     var appMemoryStorage = [String: String]()
 
     private let fsLock = NSLock()
@@ -141,6 +143,90 @@ class MiniAppManager {
     }
 }
 
+@MainActor
+extension MiniAppManager {
+    private var webServerRoot: URL? {
+        guard !isClosingApp, let project = openedProject, project.usesLocalWebServer else { return nil }
+        return project.rootURL
+    }
+
+    func setWebServerForeground(_ foreground: Bool) {
+        // The old run() can report a disconnect on either side of the foreground callback.
+        retryOnDisconnect = foreground
+        guard foreground, webServerRoot != nil else { return }
+        Task {
+            guard await httpServer?.isListening != true else { return }
+            guard retryOnDisconnect, webServerRoot != nil else { return }
+            startWebServerIfNeeded()
+        }
+    }
+
+    private func prepareWebServer() async {
+        let server = startWebServerIfNeeded()
+        do {
+            try await server.waitUntilListening()
+            guard case .ip4(_, let port) = await server.listeningAddress else { throw SocketError.disconnected }
+            serverAddress = "http://127.0.0.1:\(port)"
+        } catch {
+            serverAddress = nil
+            logger.error("[http-server] Failed to start: \(error.localizedDescription)")
+        }
+    }
+
+    @discardableResult
+    private func startWebServerIfNeeded() -> HTTPServer {
+        // Keep ownership from startup until run() exits, including when isListening is still false.
+        if let httpServer { return httpServer }
+        let server = makeWebServer()
+        httpServer = server
+        Task {
+            do {
+                try await server.run()
+            } catch SocketError.disconnected {
+                httpServer = nil
+                guard retryOnDisconnect, webServerRoot != nil else { return }
+                // Limit automatic retries to one per foreground session.
+                retryOnDisconnect = false
+                startWebServerIfNeeded()
+                return
+            } catch {
+                logger.error("[http-server] Server stopped: \(error.localizedDescription)")
+            }
+            httpServer = nil
+        }
+        return server
+    }
+
+    private func makeWebServer() -> HTTPServer {
+        var router = RoutedHTTPHandler()
+        router.appendRoute("GET /*") { req in
+            guard let root = await MiniAppManager.shared.webServerRoot else {
+                return HTTPResponse(statusCode: .notFound)
+            }
+            do {
+                return try await DirectoryHTTPHandler(root: root).handleRequest(req)
+            } catch {
+                return HTTPResponse(statusCode: .notFound)
+            }
+        }
+        router.appendRoute("POST /closeApp") { _ in
+            DispatchQueue.main.async {
+                (getTopViewController() as? MiniPageViewController)?.close()
+            }
+            return HTTPResponse(statusCode: .ok)
+        }
+        router.appendRoute("POST /ping") { req in
+            var response = Data("pong".utf8)
+            if let body = try? await req.bodyData {
+                response.append(Data(" ".utf8))
+                response.append(body)
+            }
+            return HTTPResponse(statusCode: .ok, body: response)
+        }
+        return HTTPServer(address: try! .inet(ip4: "127.0.0.1", port: 60008), logger: LoggerForFlyingFox(), handler: router)
+    }
+}
+
 extension MiniAppManager {
     @MainActor
     private func createMiniAppRootViewController(project: InstalledProject) -> UIViewController {
@@ -206,62 +292,8 @@ extension MiniAppManager {
                 }
                 return
             }
-            var addr = ""
             if project.usesLocalWebServer {
-                var server: HTTPServer
-                if self.httpServer == nil {
-                    server = HTTPServer(address: try! .inet(ip4: "127.0.0.1", port: 60008), logger: LoggerForFlyingFox())
-                    self.httpServer = server
-                    await server.appendRoute("GET /*") { req in
-                        guard let projectRootURL = MiniAppManager.shared.openedProject?.rootURL else {
-                            return HTTPResponse(statusCode: .notFound)
-                        }
-                        let dirHandler = DirectoryHTTPHandler(root: projectRootURL)
-                        do {
-                            return try await dirHandler.handleRequest(req)
-                        } catch {
-                            return HTTPResponse(statusCode: .notFound)
-                        }
-                    }
-
-                    await server.appendRoute("POST /closeApp") { _ in
-                        DispatchQueue.main.async {
-                            if let mvc = getTopViewController() as? MiniPageViewController {
-                                mvc.close()
-                            }
-                        }
-                        return HTTPResponse(statusCode: .ok)
-                    }
-
-                    await server.appendRoute("POST /ping") { req in
-                        var res = "pong".data(using: .utf8)!
-                        do {
-                            let data = try await req.bodyData
-                            res.append(" ".data(using: .utf8)!)
-                            res.append(data)
-                        } catch {}
-                        return HTTPResponse(statusCode: .ok, body: res)
-                    }
-                } else {
-                    server = self.httpServer!
-                }
-
-                Task {
-                    if await !server.isListening {
-                        try? await server.run()
-                    }
-                }
-                try? await server.waitUntilListening()
-                if let ipPort = await server.listeningAddress {
-                    switch ipPort {
-                    case .ip4(_, port: let port): addr = "http://127.0.0.1:\(port)"
-                    case .ip6(_, port: let port): addr = "http://[::1]:\(port)"
-                    case .unix(let unixAddr):
-                        addr = "http://" + unixAddr
-                    }
-                    logger.info("[getAddress] \(addr)")
-                    self.serverAddress = addr
-                }
+                await self.prepareWebServer()
             }
 
             let vc = await self.createMiniAppRootViewController(project: project)

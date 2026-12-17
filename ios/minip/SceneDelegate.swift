@@ -94,33 +94,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillEnterForeground(_ scene: UIScene) {
         NotificationCenter.default.post(name: .appListUpdated, object: nil)
-
-        guard let serv = MiniAppManager.shared.httpServer else {
-            logger.debug("[enter foreground] not create server")
-            return
-        }
-        guard MiniAppManager.shared.openedProject?.usesLocalWebServer == true else {
-            logger.debug("[enter foreground] no local server required")
-            return
-        }
-
-        Task {
-            if await serv.isListening {
-                logger.debug("[Enter foreground] server is running")
-                return
-            }
-
-            logger.debug("[Enter foreground] server not run, try to run")
-
-            do {
-                try await serv.run()
-            } catch {
-                logger.error("[Enter foreground] cannot start server \(error.localizedDescription)")
-            }
-        }
+        MiniAppManager.shared.setWebServerForeground(true)
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        MiniAppManager.shared.setWebServerForeground(false)
+
         guard let rootVC = window?.rootViewController as? UITabBarController, let fileBrowserNavigationVC = rootVC.viewControllers?[1] as? UINavigationController else { return }
 
         // file browser path

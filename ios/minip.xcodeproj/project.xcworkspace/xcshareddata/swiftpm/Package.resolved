@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swhitty/FlyingFox.git",
       "state" : {
-        "revision" : "76b2d2d0eb54f0b53e8b661cc8007c487d94f8da",
-        "version" : "0.25.0"
+        "revision" : "bce2f1e17ca835221ebd0e9992e5034d12b9314d",
+        "version" : "0.28.0"
       }
     },
     {

@@ -11,7 +11,14 @@ import WebKit
 class MinipImage: NSObject, WKURLSchemeHandler {
     private let lock = NSLock()
     private var activeTasks = Set<ObjectIdentifier>()
-    static let shared = MinipImage()
+    private let downloader: ImageDownloader
+    private let cachePrefix: String
+
+    init(profileID: UUID) {
+        downloader = ImageDownloader(name: profileID.uuidString)
+        cachePrefix = profileID.uuidString + ":"
+        super.init()
+    }
 
     private func taskID(_ task: WKURLSchemeTask) -> ObjectIdentifier {
         ObjectIdentifier(task as AnyObject)
@@ -27,19 +34,22 @@ class MinipImage: NSObject, WKURLSchemeHandler {
             let originScheme = components?.scheme
             components?.scheme = originScheme == "minipimghttp" ? "http" : "https"
             if let realURL = components?.url {
-                let cacheKey = realURL.cacheKey
+                let cacheKey = cachePrefix + realURL.cacheKey
+                let useCache = realURL.host != "127.0.0.1"
                 let cache = ImageCache.default
 
-                DispatchQueue.global(qos: .userInitiated).async {
-                    if let data = try? cache.diskStorage.value(forKey: cacheKey) {
-                        self.respond(urlSchemeTask: urlSchemeTask, url: realURL, data: data)
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    if useCache, let data = try? cache.diskStorage.value(forKey: cacheKey) {
+                        self?.respond(urlSchemeTask: urlSchemeTask, url: realURL, data: data)
                         return
                     }
 
-                    ImageDownloader.default.downloadImage(with: realURL, options: [.callbackQueue(.dispatch(.global(qos: .userInitiated)))]) { [weak self] result in
+                    self?.downloader.downloadImage(with: realURL, options: [.callbackQueue(.dispatch(.global(qos: .userInitiated)))]) { [weak self] result in
                         switch result {
                         case .success(let value):
-                            cache.store(value.image, original: value.originalData, forKey: cacheKey)
+                            if useCache {
+                                cache.store(value.image, original: value.originalData, forKey: cacheKey)
+                            }
                             self?.respond(urlSchemeTask: urlSchemeTask, url: realURL, data: value.originalData)
                         case .failure(let err):
                             logger.error("[MinipImage] \(realURL) error: \(err.localizedDescription)")

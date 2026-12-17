@@ -5,158 +5,90 @@
 //  Created by LZY on 2023/11/1.
 //
 
-import OSLog
 import UIKit
 import WebKit
 
-protocol MWebViewPoolProtocol: AnyObject {
-    func webviewWillLeavePool()
-    func webviewWillEnterPool()
-}
+@MainActor
+final class MWebViewPool: NSObject {
+    static let shared = MWebViewPool()
 
-public class MWebViewPool: NSObject {
-    // webviews be owned by viewcontrollers
-    public var visibleWebViewSet = Set<MWebView>()
-    // webviews in recycle pool
-    public var reusableWebViewSet = Set<MWebView>()
+    // Custom scheme handlers perform requests outside WebKit's data store.
+    @MainActor
+    private struct Profile {
+        let store: WKWebsiteDataStore
+        let requests = MinipRequest()
+        let images: MinipImage
 
-    public var counter = 0
-
-    fileprivate let lock = DispatchSemaphore(value: 1)
-
-    public static let shared = MWebViewPool()
-
-    override public init() {
-        super.init()
-        // observe memory warnning, clear reuse pool
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(didReceiveMemoryWarningNotification),
-                                               name: UIApplication.didReceiveMemoryWarningNotification,
-                                               object: nil)
-        // main controller inited
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(mainControllerInit),
-                                               name: .mainControllerInitSuccess,
-                                               object: nil)
-        logger.debug("[MWebViewPool] init pool")
-    }
-
-    deinit {
-        visibleWebViewSet.removeAll()
-        reusableWebViewSet.removeAll()
-    }
-}
-
-// MARK: Observers
-
-extension MWebViewPool {
-    @objc func mainControllerInit() {
-        logger.debug("[MWebViewPool] mainControllerInit, prepare reuse webview")
-        DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 0.25) {
-            self.prepareReuseWebView()
+        init(identifier: UUID) {
+            store = WKWebsiteDataStore(forIdentifier: identifier)
+            images = MinipImage(profileID: identifier)
         }
     }
 
-    @objc fileprivate func didReceiveMemoryWarningNotification() {
-        lock.wait()
-        reusableWebViewSet.removeAll()
-        lock.signal()
+    private(set) var visibleWebViewSet = Set<MWebView>()
+    private var reusableWebViews = [MWebView]()
+    private var activeProfile: Profile?
+
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clearAllReusableWebViews),
+            name: UIApplication.didReceiveMemoryWarningNotification, object: nil
+        )
     }
-}
 
-// MARK: Assistant
+    // The app presents one project at a time. Keep idle views only for its profile.
+    private func activateProfile(for identifier: UUID) -> Profile {
+        if let activeProfile, activeProfile.store.identifier == identifier { return activeProfile }
+        clearAllReusableWebViews()
+        let profile = Profile(identifier: identifier)
+        activeProfile = profile
+        return profile
+    }
 
-extension MWebViewPool {
-    func createNewWebvew() -> MWebView {
-        logger.debug("[MWebViewPool] create new")
-        let cfg = MWebView.defaultConfiguration()
-        cfg.setURLSchemeHandler(MinipRequest.shared, forURLScheme: "miniphttp")
-        cfg.setURLSchemeHandler(MinipRequest.shared, forURLScheme: "miniphttps")
-
-        cfg.setURLSchemeHandler(MinipImage.shared, forURLScheme: "minipimghttp")
-        cfg.setURLSchemeHandler(MinipImage.shared, forURLScheme: "minipimghttps")
-
+    private func createWebView(profile: Profile) -> MWebView {
+        let cfg = MWebView.configuration(for: profile.store)
+        cfg.setURLSchemeHandler(profile.requests, forURLScheme: "miniphttp")
+        cfg.setURLSchemeHandler(profile.requests, forURLScheme: "miniphttps")
+        cfg.setURLSchemeHandler(profile.images, forURLScheme: "minipimghttp")
+        cfg.setURLSchemeHandler(profile.images, forURLScheme: "minipimghttps")
         cfg.setURLSchemeHandler(MinipURLSchemePing(), forURLScheme: "minipping")
         cfg.userContentController.addScriptMessageHandler(MinipNativeInteraction(), contentWorld: .page, name: MinipNativeInteraction.name)
         // LEGACY_BRIDGE_COMPAT: Remove this registration when retiring SDK 1.x.
         cfg.userContentController.addScriptMessageHandler(LegacyNativeInteraction(), contentWorld: .page, name: LegacyNativeInteraction.name)
 
-        let webview = MWebView(frame: CGRect.zero, configuration: cfg)
-        webview.isOpaque = false
-        webview.scrollView.contentInsetAdjustmentBehavior = .always
-        return webview
-    }
-
-    /// owned webView's holder is destroyed, recycle it
-    func tryCompactWeakHolders() {
-        lock.wait()
-        let shouldReusedWebViewSet = visibleWebViewSet.filter { $0.holderObject == nil }
-        for webView in shouldReusedWebViewSet {
-            webView.webviewWillEnterPool()
-            visibleWebViewSet.remove(webView)
-            reusableWebViewSet.insert(webView)
-        }
-        lock.signal()
-    }
-
-    func prepareReuseWebView() {
-        guard reusableWebViewSet.count <= 0 else { return }
-        reusableWebViewSet.insert(createNewWebvew())
-    }
-}
-
-// MARK: reuse pool management
-
-public extension MWebViewPool {
-    func getReusedWebView(forHolder holder: AnyObject?) -> MWebView {
-        assert(holder != nil, "MWebView holder cannot be nil")
-        guard let holder = holder else {
-            return createNewWebvew()
-        }
-
-        tryCompactWeakHolders()
-        let webView: MWebView
-        lock.wait()
-        if reusableWebViewSet.count > 0 {
-            logger.debug("[MWebViewPool] reuse")
-            webView = reusableWebViewSet.randomElement()!
-            reusableWebViewSet.remove(webView)
-            visibleWebViewSet.insert(webView)
-
-            webView.webviewWillLeavePool()
-        } else {
-            webView = createNewWebvew()
-            visibleWebViewSet.insert(webView)
-        }
-
-        webView.holderObject = holder
-        webView.id = counter
-        counter += 1
-        lock.signal()
-
-        MWebView.setHighRefreshRate(webView.configuration.preferences, enabled: Preferences.enableWebView120FPS)
-
+        let webView = MWebView(frame: .zero, configuration: cfg)
+        webView.isOpaque = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .always
         return webView
     }
 
-    func recycleReusedWebView(_ webView: MWebView?) {
-        guard let webView = webView else { return }
-        logger.debug("[MWebViewPool] recycle webview")
-        lock.wait()
-        if visibleWebViewSet.contains(webView) {
-            webView.webviewWillEnterPool()
-            visibleWebViewSet.remove(webView)
-            reusableWebViewSet.insert(webView)
-        }
-        lock.signal()
+    func getReusedWebView(forHolder holder: MiniPageViewController) -> MWebView {
+        let profile = activateProfile(for: holder.app.websiteDataStoreIdentifier)
+        let webView = reusableWebViews.popLast() ?? createWebView(profile: profile)
+        visibleWebViewSet.insert(webView)
+        webView.holderObject = holder
+        MWebView.setHighRefreshRate(webView.configuration.preferences, enabled: Preferences.enableWebView120FPS)
+        return webView
     }
 
-    func clearAllReusableWebViews() {
-        lock.wait()
-        for webview in reusableWebViewSet {
-            webview.webviewWillEnterPool()
+    func recycleReusedWebView(_ webView: MWebView) {
+        guard visibleWebViewSet.remove(webView) != nil else { return }
+        webView.prepareForReuse()
+        // A dismissed controller may be released after the next project has opened.
+        guard let activeProfile, webView.configuration.websiteDataStore.identifier == activeProfile.store.identifier else { return }
+        reusableWebViews.append(webView)
+    }
+
+    @objc private func clearAllReusableWebViews() {
+        reusableWebViews.removeAll()
+    }
+
+    static func clearCaches() async {
+        let types: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+        await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)
+        for identifier in await WKWebsiteDataStore.allDataStoreIdentifiers {
+            await WKWebsiteDataStore(forIdentifier: identifier).removeData(ofTypes: types, modifiedSince: .distantPast)
         }
-        reusableWebViewSet.removeAll()
-        lock.signal()
     }
 }

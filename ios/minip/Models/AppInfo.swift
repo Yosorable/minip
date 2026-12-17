@@ -5,6 +5,7 @@
 //  Created by LZY on 2025/2/1.
 //
 
+import CryptoKit
 import Foundation
 
 struct AppInfo: Hashable, Codable {
@@ -38,6 +39,16 @@ struct AppInfo: Hashable, Codable {
     var iOS_scrollbar: ScrollbarConfig?
 
     var effectiveAPIVersion: Int { apiVersion ?? MinipAPIVersion.undeclared }
+
+    /// Installed and development projects with the same app ID share a persistent WebKit profile.
+    var websiteDataStoreIdentifier: UUID {
+        let name = appId.precomposedStringWithCanonicalMapping
+        var bytes = Array(SHA256.hash(data: Data(name.utf8)).prefix(16))
+        // UUIDv8 with the RFC 9562 variant. WebKit reserves the all-zero UUID.
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return NSUUID(uuidBytes: bytes) as UUID
+    }
 
     func validateRuntimeRequirements() throws {
         _ = try MinipAPIVersion.validate(apiVersion)
@@ -97,9 +108,11 @@ struct InstalledProject: Hashable {
             return url
         }
         let relativePath = String(path.drop(while: { $0 == "/" }))
-        if usesLocalWebServer, let localServerAddress {
-            guard let baseURL = URL(string: localServerAddress + "/") else { return nil }
-            return URL(string: relativePath, relativeTo: baseURL)?.absoluteURL
+        if usesLocalWebServer {
+            guard let localServerAddress, let baseURL = URL(string: localServerAddress + "/"),
+                  let url = URL(string: relativePath, relativeTo: baseURL)?.absoluteURL,
+                  url.scheme == "http", url.host == "127.0.0.1", url.port == baseURL.port else { return nil }
+            return url
         }
         let baseURL = URL(fileURLWithPath: rootURL.path, isDirectory: true)
         return URL(string: relativePath, relativeTo: baseURL)?.absoluteURL

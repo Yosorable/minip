@@ -285,6 +285,34 @@ private enum FileSystemTests {
                 try expect(Data(contentsOf: localPage) == fs.readFile(path: "/app/index.html"), "Page code and native /app must read the same package")
                 try expect(fs.readFile(path: "/app/seed.txt") == Data("new seed".utf8), "New code must see its new resources immediately")
             }),
+            ("WebKit profile IDs stay stable across updates and differ across apps", {
+                var app = AppInfo(name: "one", appId: "fixture", homepage: "index.html")
+                let identifier = app.websiteDataStoreIdentifier
+                // Changing this mapping would strand existing persistent website data.
+                try expect(identifier.uuidString == "F16D05EC-6B29-848D-AC61-ADB1E9263F78", "The persistent WebKit profile changed")
+                app.name = "renamed"
+                app.version = "2.0.0"
+                app.webServerEnabled = true
+                try expect(app.websiteDataStoreIdentifier == identifier, "An update must keep the app's WebKit profile")
+                app.appId = "other"
+                try expect(app.websiteDataStoreIdentifier != identifier, "Two app IDs shared a profile")
+                app.appId = "café"
+                let composed = app.websiteDataStoreIdentifier
+                app.appId = "cafe\u{301}"
+                try expect(app.websiteDataStoreIdentifier == composed, "Equivalent app IDs must resolve to the same profile")
+            }),
+            ("A project requiring HTTP cannot fall back to file URLs", {
+                let fixture = try Fixture()
+                let info = AppInfo(name: "fixture", appId: "fixture", apiVersion: 2, homepage: "index.html", webServerEnabled: true)
+                for devURL: URL? in [nil, URL(string: "http://localhost:5173/")] {
+                    let project = InstalledProject(appInfo: info, rootURL: fixture.app, developmentServerURL: devURL)
+                    try expect(project.pageURL(for: "index.html") == nil, "Missing server address must prevent local navigation")
+                    try expect(project.pageURL(for: "index.html", localServerAddress: "") == nil, "An empty address must fail")
+                    let address = "http://127.0.0.1:60008"
+                    try expect(project.pageURL(for: "file:///index.html", localServerAddress: address) == nil, "File URLs must not bypass the server")
+                    try expect(project.pageURL(for: "/index.html?a=1#b", localServerAddress: address)?.absoluteString == address + "/index.html?a=1#b", "Missing URL components")
+                }
+            }),
             ("Page routing preserves legacy Vite sessions and package HTTP settings", {
                 let fixture = try Fixture()
                 for version: Int? in [nil, 1, 2] {

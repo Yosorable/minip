@@ -10,7 +10,6 @@ import Kingfisher
 import ProgressHUD
 import SafariServices
 import SwiftUI
-import WebKit
 
 private struct SafariView: UIViewControllerRepresentable {
     let url: URL
@@ -156,9 +155,8 @@ struct SettingsView: View {
 
                 Section {
                     Button {
-                        let websiteDataTypes = NSSet(array: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache])
-                        let dateFrom = Date(timeIntervalSince1970: 0)
-                        WKWebsiteDataStore.default().removeData(ofTypes: websiteDataTypes as! Set<String>, modifiedSince: dateFrom) {
+                        Task { @MainActor in
+                            await MWebViewPool.clearCaches()
                             ProgressHUD.succeed(String(localized: "Success"))
                         }
                     } label: {

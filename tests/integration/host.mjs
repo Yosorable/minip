@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,42 @@ function waitFor(stage) {
     const timeout = setTimeout(() => { waiters.delete(stage); reject(new Error(`Timed out waiting for ${stage}`)); }, 90_000);
     waiters.set(stage, { resolve(value) { clearTimeout(timeout); resolve(value); }, reject(error) { clearTimeout(timeout); reject(error); } });
   });
+}
+
+async function checkWebProfiles(serverURL) {
+  const container = await simctl('get_app_container', device, 'com.lzyable.minip', 'data');
+  const reportURL = new URL('__minip_tests__/report', serverURL).href;
+  for (const name of ['A', 'B']) {
+    const directory = path.join(container, 'Documents', name);
+    await mkdir(directory);
+    await writeFile(path.join(directory, 'app.json'), JSON.stringify({
+      ...app, name, appId: `${app.appId}-${name}`, webServerEnabled: true,
+    }));
+    await writeFile(path.join(directory, 'index.html'), '<!doctype html><script src="main.js"></script>');
+    const script = path.join(directory, 'main.js');
+    await writeFile(script, `
+      const owner = '${name}';
+      const previous = localStorage.getItem('owner');
+      const cookie = document.cookie;
+      localStorage.setItem('owner', owner);
+      document.cookie = 'owner=' + owner + '; Max-Age=3600; Path=/';
+      fetch(${JSON.stringify(reportURL)}, {
+        method: 'POST', body: JSON.stringify({ stage: 'profile', owner, previous, cookie, origin: location.origin })
+      });
+    `);
+    // Both projects serve different scripts with identical paths, sizes and timestamps.
+    await utimes(script, 1700000000, 1700000000);
+  }
+  for (const [name, previous] of [['A', null], ['B', null], ['A', 'A']]) {
+    reports.delete('profile');
+    await simctl('openurl', device, `minip://open/${app.appId}-${name}`);
+    const result = await waitFor('profile');
+    assert.equal(result.origin, 'http://127.0.0.1:60008');
+    assert.equal(result.owner, name);
+    assert.equal(result.previous, previous);
+    assert.equal(result.cookie, previous ? `owner=${previous}` : '');
+  }
+  console.log('PASS same-origin projects isolate scripts, cookies and localStorage across A → B → A');
 }
 
 try {
@@ -181,6 +217,7 @@ try {
   await simctl('openurl', device, link);
   await waitFor('legacy');
   console.log('PASS API 1 keeps old paths and reads the same persistent files');
+  await checkWebProfiles(serverURL);
   await writeFile(path.join(artifacts, 'reports.json'), JSON.stringify([...reports.values()], null, 2));
   console.log(`Host integration reports: ${artifacts}`);
 } catch (error) {

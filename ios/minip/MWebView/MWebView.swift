@@ -8,13 +8,8 @@
 import UIKit
 import WebKit
 
-protocol MWebViewProtocol: AnyObject {
-    func clearAllWebCache()
-}
-
 public class MWebView: WKWebView {
     weak var holderObject: AnyObject?
-    var id: Int?
 
     // hide keyboard tool bar
     override public var inputAccessoryView: UIView? {
@@ -39,8 +34,9 @@ public class MWebView: WKWebView {
         fn(preferences, setSel, !enabled, feature)
     }
 
-    static func defaultConfiguration() -> WKWebViewConfiguration {
+    static func configuration(for store: WKWebsiteDataStore) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = store
 
         config.preferences = WKPreferences()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -184,27 +180,18 @@ public class MWebView: WKWebView {
     }
 }
 
-extension MWebView: MWebViewProtocol {
-    func clearAllWebCache() {
-        let dataTypes = [
-            WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeCookies, WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeOfflineWebApplicationCache, WKWebsiteDataTypeOfflineWebApplicationCache,
-            WKWebsiteDataTypeCookies, WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeWebSQLDatabases,
-        ]
-        let websiteDataTypes = Set(dataTypes)
-        let dateFrom = Date(timeIntervalSince1970: 0)
-
-        WKWebsiteDataStore.default().removeData(ofTypes: websiteDataTypes, modifiedSince: dateFrom) {}
-    }
-}
-
-extension MWebView: MWebViewPoolProtocol {
-    /// will be reused
-    func webviewWillLeavePool() {}
-
-    /// be recycled
-    func webviewWillEnterPool() {
-        id = nil
+extension MWebView {
+    func prepareForReuse() {
         holderObject = nil
+        tintColor = .systemBlue
+        translatesAutoresizingMaskIntoConstraints = true
+        configuration.preferences.isTextInteractionEnabled = true
+        scrollView.contentInsetAdjustmentBehavior = .always
+        scrollView.showsVerticalScrollIndicator = true
+        scrollView.showsHorizontalScrollIndicator = true
+        scrollView.bounces = true
+        scrollView.verticalScrollIndicatorInsets = .zero
+        scrollView.horizontalScrollIndicatorInsets = .zero
         scrollView.delegate = nil
         stopLoading()
         NSObject.cancelPreviousPerformRequests(withTarget: self)
@@ -219,8 +206,6 @@ extension MWebView: MWebViewPoolProtocol {
 
         load(URLRequest(url: URL(string: "about:blank")!))
 
-        if #available(iOS 16.4, *) {
-            isInspectable = false
-        }
+        isInspectable = false
     }
 }

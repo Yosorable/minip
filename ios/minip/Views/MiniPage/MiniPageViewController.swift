@@ -74,23 +74,11 @@ class MiniPageViewController: UIViewController {
     }
 
     deinit {
-        if webview != nil {
-            self.refreshControl?.endRefreshing()
-            self.refreshControl?.removeFromSuperview()
-            self.refreshControl = nil
-            self.webview.tintColor = .systemBlue
-            self.webview.scrollView.contentInsetAdjustmentBehavior = .always
-            self.webview.translatesAutoresizingMaskIntoConstraints = true
-            self.webview.configuration.preferences.isTextInteractionEnabled = true
-            self.webview.uiDelegate = nil
-            self.webview.navigationDelegate = nil
-            self.webview.scrollView.showsVerticalScrollIndicator = true
-            self.webview.scrollView.showsHorizontalScrollIndicator = true
-            self.webview.scrollView.bounces = true
-            self.webview.scrollView.verticalScrollIndicatorInsets = .zero
-            self.webview.scrollView.horizontalScrollIndicatorInsets = .zero
-
-            MWebViewPool.shared.recycleReusedWebView(self.webview)
+        guard let webview else { return }
+        Task { @MainActor [refreshControl] in
+            refreshControl?.endRefreshing()
+            refreshControl?.removeFromSuperview()
+            MWebViewPool.shared.recycleReusedWebView(webview)
         }
     }
 
@@ -108,9 +96,7 @@ class MiniPageViewController: UIViewController {
         webview = MWebViewPool.shared.getReusedWebView(forHolder: self)
         webview.uiDelegate = self
         webview.navigationDelegate = self
-        if #available(iOS 16.4, *) {
-            webview.isInspectable = Preferences.wkwebviewInspectable
-        }
+        webview.isInspectable = Preferences.wkwebviewInspectable
 
         if app.iOS_disableTextInteraction == true {
             webview.configuration.preferences.isTextInteractionEnabled = false

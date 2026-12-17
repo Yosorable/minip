@@ -10,7 +10,11 @@ import WebKit
 class MinipRequest: NSObject, WKURLSchemeHandler {
     private let lock = NSLock()
     private var schemeHandlers: [ObjectIdentifier: URLSessionDataTask] = [:]
-    static let shared = MinipRequest()
+    private let session = URLSession(configuration: .ephemeral)
+
+    deinit {
+        session.invalidateAndCancel()
+    }
 
     private func taskID(_ task: WKURLSchemeTask) -> ObjectIdentifier {
         ObjectIdentifier(task as AnyObject)
@@ -44,7 +48,7 @@ class MinipRequest: NSObject, WKURLSchemeHandler {
         request.allHTTPHeaderFields = handledHeaders
         request.url = newURL
 
-        let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+        let task = session.dataTask(with: request) { [weak self] data, response, error in
             guard let self, self.removeTask(for: urlSchemeTask) != nil else { return }
 
             if let error = error {

@@ -4,6 +4,15 @@ Minip is an app that allows you to run frontend applications on your phone, givi
 
 <a href="https://apps.apple.com/us/app/minip-editor/id6463115915" target="_blank"><img width="150" alt="Download on the App Store" src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg"/></a>
 
+## Upgrade notes
+
+Minip now requires iOS or iPadOS 17 or later. Each mini app has its own
+persistent WebKit storage. Cookies, localStorage and IndexedDB data from the
+previous shared store are not migrated. You may need to sign in again. If a
+mini app saves important data only in browser storage, export it before updating.
+Files, SQLite databases and key-value data saved through Minip's native APIs
+are unaffected by this change.
+
 ## Project Structure
 
 - `ios/` — iOS app
@@ -42,8 +51,19 @@ Connect your phone and computer to the same network, then scan the terminal's
 QR code with a Minip app build that supports development sessions. Pages run
 inside Minip with native APIs and automatic package updates. Keep the development server
 running while editing. Rescan after changing native settings in `app.json`.
-Development and installed apps with the same `appId` share native storage and
-permissions. Browser preview also works; native APIs require the Minip app.
+Development and installed apps with the same `appId` share native storage,
+permissions and a WebKit profile. Browser storage still follows the page's
+origin. Keep `appId` stable across updates and use different IDs for unrelated
+apps. Browser preview also works; native APIs require the Minip app.
+
+The custom `miniphttp` and `miniphttps` schemes use a separate in-memory
+network session for the active profile. Cookies from these requests expire
+when you switch to another mini app or quit Minip.
+
+Projects with `"webServerEnabled": true` load package pages over HTTP at
+`http://127.0.0.1:60008`. If the local server can't start, Minip reports the
+error and cancels the launch. Legacy API 1 development sessions continue to
+load pages directly from Vite.
 
 New projects declare `"apiVersion": 2` in `app.json`. This selects host API
 behavior independently of the SDK package version. Existing projects without
@@ -134,8 +154,9 @@ Run the SDK/runtime and Vite integration tests with `pnpm test:bridge` and
 filesystem, SQLite, and development-package regression tests using Swift.
 
 With a full Xcode installation, the manual host integration helper creates an
-isolated simulator and checks the actual WebView bridge, package refresh, and
-legacy paths. Build the SDK, tooling, and simulator app first, then run:
+isolated simulator and checks the WebView bridge, package refresh, legacy paths,
+and storage isolation between mini apps served at the same URL. Build the SDK,
+tooling, and simulator app first, then run:
 
 ```sh
 node tests/integration/host.mjs --app /path/to/Debug-iphonesimulator/minip.app

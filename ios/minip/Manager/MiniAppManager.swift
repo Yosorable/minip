@@ -157,42 +157,47 @@ extension MiniAppManager {
         Task {
             guard await httpServer?.isListening != true else { return }
             guard retryOnDisconnect, webServerRoot != nil else { return }
-            startWebServerIfNeeded()
+            await restoreWebServer()
         }
     }
 
-    private func prepareWebServer() async {
+    private func prepareWebServer() async throws {
         let server = startWebServerIfNeeded()
+        try await server.waitUntilListening()
+        guard case .ip4(_, let port) = await server.listeningAddress, httpServer === server else {
+            throw SocketError.disconnected
+        }
+        serverAddress = "http://127.0.0.1:\(port)"
+    }
+
+    private func restoreWebServer() async {
         do {
-            try await server.waitUntilListening()
-            guard case .ip4(_, let port) = await server.listeningAddress else { throw SocketError.disconnected }
-            serverAddress = "http://127.0.0.1:\(port)"
+            try await prepareWebServer()
         } catch {
-            serverAddress = nil
-            logger.error("[http-server] Failed to start: \(error.localizedDescription)")
+            logger.error("[http-server] Failed to resume: \(error.localizedDescription)")
         }
     }
 
-    @discardableResult
     private func startWebServerIfNeeded() -> HTTPServer {
         // Keep ownership from startup until run() exits, including when isListening is still false.
         if let httpServer { return httpServer }
         let server = makeWebServer()
         httpServer = server
         Task {
+            var disconnected = false
             do {
                 try await server.run()
             } catch SocketError.disconnected {
-                httpServer = nil
-                guard retryOnDisconnect, webServerRoot != nil else { return }
-                // Limit automatic retries to one per foreground session.
-                retryOnDisconnect = false
-                startWebServerIfNeeded()
-                return
+                disconnected = true
             } catch {
                 logger.error("[http-server] Server stopped: \(error.localizedDescription)")
             }
             httpServer = nil
+            serverAddress = nil
+            guard disconnected, retryOnDisconnect, webServerRoot != nil else { return }
+            // Limit automatic retries to one per foreground session.
+            retryOnDisconnect = false
+            await restoreWebServer()
         }
         return server
     }
@@ -204,7 +209,11 @@ extension MiniAppManager {
                 return HTTPResponse(statusCode: .notFound)
             }
             do {
-                return try await DirectoryHTTPHandler(root: root).handleRequest(req)
+                // A package update can replace a file without changing its size or timestamp.
+                var request = req
+                request.headers[.ifModifiedSince] = nil
+                request.headers[.ifNoneMatch] = nil
+                return try await DirectoryHTTPHandler(root: root, cacheControl: [.noStore]).handleRequest(request)
             } catch {
                 return HTTPResponse(statusCode: .notFound)
             }
@@ -281,42 +290,35 @@ extension MiniAppManager {
     func openMiniApp(parent: UIViewController, window: UIWindow? = nil, project: InstalledProject, animated: Bool = true, completion: (() -> Void)? = nil) {
         let app = project.appInfo
 
-        Task {
+        Task { @MainActor in
             do {
                 try app.validateRuntimeRequirements()
-            } catch {
-                await MainActor.run {
-                    let alert = UIAlertController(title: String(localized: "Error"), message: error.localizedDescription, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
-                    parent.present(alert, animated: true)
+                if project.usesLocalWebServer {
+                    try await self.prepareWebServer()
                 }
+            } catch {
+                if project.developmentServerURL != nil {
+                    try? FileManager.default.removeItem(at: project.rootURL)
+                }
+                let alert = UIAlertController(title: String(localized: "Error"), message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+                parent.present(alert, animated: true)
                 return
             }
-            if project.usesLocalWebServer {
-                await self.prepareWebServer()
-            }
 
-            let vc = await self.createMiniAppRootViewController(project: project)
-
-            await MainActor.run {
-                vc.modalPresentationStyle = .fullScreen
-                MiniAppManager.shared.openedProject = project
-                self.developmentRequiresReconnect = false
-            }
+            self.openedProject = project
+            self.developmentRequiresReconnect = false
+            let vc = self.createMiniAppRootViewController(project: project)
+            vc.modalPresentationStyle = .fullScreen
 
             if app.orientation == "landscape" {
-                await MainActor.run {
-                    vc.modalPresentationStyle = .fullScreen
-                    let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
-                    windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
-                }
+                let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+                windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
                 try? await Task.sleep(nanoseconds: 220_000_000)
             }
 
-            await parent.present(vc, animated: animated, completion: {
-                completion?()
-            })
-            await self.startDevelopmentSync(for: project)
+            parent.present(vc, animated: animated, completion: completion)
+            self.startDevelopmentSync(for: project)
         }
     }
 
